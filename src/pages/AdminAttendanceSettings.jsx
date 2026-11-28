@@ -1,0 +1,3 @@
+import { adminApi } from "../api"; import AdminSettingsFormPage from "./AdminSettingsFormPage";
+const defaults={monday:1,tuesday:1,wednesday:1,thursday:1,friday:1,saturday:0,sunday:0}; const days=["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
+export default function AdminAttendanceSettings(){return <AdminSettingsFormPage title="Attendance Settings" description="Choose the days on which the school records attendance." load={adminApi.getAttendanceSettings} save={adminApi.saveAttendanceSettings} defaults={defaults} fields={days.map(d=>({name:d,label:d[0].toUpperCase()+d.slice(1),type:"checkbox",help:`Record attendance on ${d}`}))}/>}

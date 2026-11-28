@@ -1,0 +1,1267 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import AppLayout from "../layouts/AppLayout";
+import { api } from "../api";
+import html2canvas from "html2canvas";
+import { jsPDF } from "jspdf";
+const templates = [
+  {
+    value: "classic",
+    label: "Classic",
+    description: "Formal traditional school report",
+  },
+  {
+    value: "modern",
+    label: "Modern",
+    description: "Clean report with coloured headings",
+  },
+  {
+    value: "compact",
+    label: "Compact",
+    description: "Space-saving result sheet",
+  },
+];
+const formatScore = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number) ? String(Number(number.toFixed(1))) : "—";
+};
+/*
+|--------------------------------------------------------------------------
+| GET GRADE FROM THE SCHOOL GRADING SYSTEM
+|--------------------------------------------------------------------------
+| All grades come from the grading_system table through admin_results.php.
+*/
+const getGrade = (score, grades = []) => {
+  const numericScore = Number(score);
+  if (!Number.isFinite(numericScore) || !Array.isArray(grades)) {
+    return {
+      grade: "—",
+      remark: "No grading range configured",
+    };
+  }
+  const matched = grades.find((item) => {
+    const minimum = Number(item.min_score);
+    const maximum = Number(item.max_score);
+    return (
+      Number.isFinite(minimum) &&
+      Number.isFinite(maximum) &&
+      numericScore >= minimum &&
+      numericScore <= maximum
+    );
+  });
+  if (!matched) {
+    return {
+      grade: "—",
+      remark: "No grading range configured",
+    };
+  }
+  return {
+    grade: matched.grade || "—",
+    remark: matched.remark || "—",
+  };
+};
+const getPositionLabel = (position) => {
+  const remainder = position % 100;
+  if (remainder >= 11 && remainder <= 13) {
+    return `${position}th`;
+  }
+  switch (position % 10) {
+    case 1:
+      return `${position}st`;
+    case 2:
+      return `${position}nd`;
+    case 3:
+      return `${position}rd`;
+    default:
+      return `${position}th`;
+  }
+};
+/*
+|--------------------------------------------------------------------------
+| RESULT REPORT COMPONENT
+|--------------------------------------------------------------------------
+*/
+function getSchoolLogoUrl(path) {
+  if (!path || typeof path !== "string") return "";
+  const cleanPath = path.trim();
+  if (/^https?:\/\//i.test(cleanPath)) return cleanPath;
+  return `http://localhost${cleanPath.startsWith("/") ? "" : "/"}${cleanPath}`;
+}
+function ResultReport({
+  students,
+  assessmentTypes,
+  selectedClass,
+  selectedSession,
+  selectedTerm,
+  template,
+  grades,
+  schoolSettings = {},
+  classTeacher = {},
+  principalSignature = "",
+}) {
+  const isModern = template === "modern";
+  const headingColor = isModern ? "#1d4ed8" : "#172554";
+  const logoUrl = getSchoolLogoUrl(schoolSettings.logo);
+  return (
+    <div className="result-report-list">
+      {students.map((student, studentIndex) => {
+        const subjectResults = Object.values(student.subjectResults || {});
+        return (
+          <section
+            key={student.student_id}
+            id={`student-result-${student.student_id}`}
+            className={`result-report template-${template}`}
+            style={{ "--heading-color": headingColor }}
+          >
+            <header className="report-school-header">
+              {logoUrl ? (
+                <img
+                  className="report-school-logo"
+                  src={logoUrl}
+                  alt="School logo"
+                />
+              ) : null}
+              <div className="report-school-details">
+                <h1>{schoolSettings.school_name || "SCHOOL NAME"}</h1>
+                {schoolSettings.address && <p>{schoolSettings.address}</p>}
+                <p>
+                  {[schoolSettings.phone, schoolSettings.email]
+                    .filter(Boolean)
+                    .join(" | ")}
+                </p>
+                {schoolSettings.motto && (
+                  <p className="report-motto">{schoolSettings.motto}</p>
+                )}
+              </div>
+            </header>
+            <div className="report-title-block">
+              <h2>STUDENT ACADEMIC REPORT</h2>
+              <p>OFFICIAL TERM RESULT</p>
+            </div>
+            <div className="report-student-meta">
+              <div className="report-student-photo-wrap">
+                {student.passport_photo ? (
+                  <img
+                    className="report-student-photo"
+                    src={getSchoolLogoUrl(student.passport_photo)}
+                    alt={`${student.student_name} passport`}
+                    crossOrigin="anonymous"
+                  />
+                ) : (
+                  <div className="report-student-photo-placeholder">
+                    Passport Photo
+                  </div>
+                )}
+              </div>
+              <div>
+                <strong>Student:</strong> {student.student_name}
+              </div>
+              <div>
+                <strong>Admission No.:</strong> {student.admission_no || "—"}
+              </div>
+              <div>
+                <strong>Class:</strong> {selectedClass?.name || "—"}
+              </div>
+              <div>
+                <strong>Session:</strong> {selectedSession?.session_name || "—"}
+              </div>
+              <div>
+                <strong>Term:</strong> {selectedTerm?.term_name || "—"}
+              </div>
+              <div>
+                <strong>Position:</strong> {getPositionLabel(student.position)}
+              </div>
+            </div>
+            <table className="report-table">
+              <thead>
+                <tr>
+                  <th>Subject</th>
+                  {assessmentTypes.map((assessment) => (
+                    <th key={assessment.id}>{assessment.assessment_name}</th>
+                  ))}
+                  <th>Total</th>
+                  <th>Grade</th>
+                  <th>Remark</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subjectResults.map((result) => {
+                  const calculated = getGrade(result.total_score, grades);
+                  const grade =
+                    result.grade && result.grade !== "—"
+                      ? result.grade
+                      : calculated.grade;
+                  const remark =
+                    result.remark &&
+                    result.remark !== "No grading range configured"
+                      ? result.remark
+                      : calculated.remark;
+                  return (
+                    <tr key={`${student.student_id}-${result.subject_id}`}>
+                      <td className="subject-name">{result.subject_name}</td>
+                      {assessmentTypes.map((assessment) => (
+                        <td key={assessment.id}>
+                          {formatScore(
+                            result.assessment_scores?.[String(assessment.id)],
+                          )}
+                        </td>
+                      ))}
+                      <td className="score-strong">
+                        {formatScore(result.total_score)}
+                      </td>
+                      <td className="score-strong">{grade}</td>
+                      <td>{remark}</td>
+                    </tr>
+                  );
+                })}
+                {subjectResults.length === 0 && (
+                  <tr>
+                    <td colSpan={assessmentTypes.length + 4}>
+                      No subject results available.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <div className="report-summary-grid">
+              <div>
+                <span>Total Score</span>
+                <strong>{formatScore(student.total)}</strong>
+              </div>
+              <div>
+                <span>Average</span>
+                <strong>{formatScore(student.average)}%</strong>
+              </div>
+              <div>
+                <span>Position</span>
+                <strong>{getPositionLabel(student.position)}</strong>
+              </div>
+              <div>
+                <span>Overall Grade</span>
+                <strong>{student.grade}</strong>
+              </div>
+              <div>
+                <span>Overall Remark</span>
+                <strong>{student.remark}</strong>
+              </div>
+            </div>
+            <div className="report-footer">
+              <div className="signature-block">
+                <div className="signature-space">
+                  {classTeacher.signature ? (
+                    <img
+                      className="report-signature-image"
+                      src={getSchoolLogoUrl(classTeacher.signature)}
+                      alt="Class teacher signature"
+                      crossOrigin="anonymous"
+                    />
+                  ) : null}
+                </div>
+                <strong>Class Teacher's Signature</strong>
+                {classTeacher.teacher_name ? (
+                  <span className="signature-name">
+                    {classTeacher.teacher_name}
+                  </span>
+                ) : null}
+              </div>
+              <div className="signature-block">
+                <div className="signature-space">
+                  {principalSignature ? (
+                    <img
+                      className="report-signature-image"
+                      src={getSchoolLogoUrl(principalSignature)}
+                      alt="Principal signature"
+                      crossOrigin="anonymous"
+                    />
+                  ) : null}
+                </div>
+                <strong>Principal / Head Teacher's Signature</strong>
+              </div>
+            </div>
+            <p className="report-note">
+              This result is subject to the school's review and approval.
+            </p>
+            <style>{`
+              .result-report { box-sizing:border-box; width:190mm; min-height:277mm; margin:0 auto; padding:8mm; background:#fff; color:#111827; font-family:Arial,Helvetica,sans-serif; font-size:9px; page-break-after:always; break-after:page; }
+              .result-report:last-child { page-break-after:auto; break-after:auto; }
+              .report-school-header { display:flex; align-items:center; justify-content:center; gap:12px; text-align:center; padding-bottom:8px; }
+              .report-school-logo { width:68px; height:68px; object-fit:contain; }
+              .report-school-details { flex:1; }
+              .report-school-details h1 { margin:0 0 4px; color:${headingColor}; font-size:19px; font-weight:800; text-transform:uppercase; }
+              .report-school-details p { margin:2px 0; font-size:9px; }
+              .report-school-details .report-motto { font-style:italic; font-weight:600; }
+              .report-title-block { margin:8px 0 12px; padding:7px; text-align:center; background:${isModern ? "#eff6ff" : "#f3f4f6"}; }
+              .report-title-block h2 { margin:0; color:${headingColor}; font-size:14px; font-weight:800; letter-spacing:1px; }
+              .report-title-block p { margin:3px 0 0; font-size:8px; letter-spacing:1.5px; }
+              .report-student-meta { display:grid; grid-template-columns:1fr 1fr 1fr 76px; gap:7px 12px; margin:10px 0 12px; padding:8px; background:#f8fafc; font-size:9px; align-items:center; }
+              .report-student-photo-wrap { grid-column:4; grid-row:1 / span 2; display:flex; align-items:center; justify-content:center; }
+              .report-student-photo { width:64px; height:76px; object-fit:cover; display:block; }
+              .report-student-photo-placeholder { width:64px; height:76px; display:flex; align-items:center; justify-content:center; text-align:center; color:#9ca3af; background:#f3f4f6; font-size:7px; }
+              .report-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:8px; }
+              .report-table th,.report-table td { padding:6px 3px; text-align:center; vertical-align:middle; overflow-wrap:anywhere; }
+              .report-table th { background:${isModern ? "#dbeafe" : "#e5e7eb"}; color:${headingColor}; font-weight:800; }
+              .report-table td { border-bottom:1px solid #e5e7eb; }
+              .report-table .subject-name { text-align:left; font-weight:700; width:22%; }
+              .report-table .score-strong { font-weight:800; }
+              .report-summary-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin-top:14px; }
+              .report-summary-grid div { padding:7px 4px; background:#f3f4f6; text-align:center; }
+              .report-summary-grid span { display:block; margin-bottom:4px; color:#6b7280; font-size:7px; }
+              .report-summary-grid strong { display:block; font-size:10px; }
+              .report-footer { display:flex; justify-content:space-between; gap:25px; margin-top:45px; page-break-inside:avoid; }
+              .signature-block { width:44%; text-align:center; font-size:9px; }
+              .signature-space { height:42px; margin-bottom:6px; border-bottom:1px solid #374151; display:flex; align-items:flex-end; justify-content:center; }
+              .report-signature-image { max-width:150px; max-height:40px; width:auto; height:auto; object-fit:contain; display:block; }
+              .signature-name { display:block; margin-top:2px; font-size:8px; }
+              .report-note { margin-top:16px; text-align:center; color:#6b7280; font-size:8px; }
+              @media screen { .result-report { box-shadow:0 2px 12px #00000014; } }
+              @media print { .result-report { width:190mm !important; min-height:277mm !important; margin:0 auto !important; padding:0 !important; box-shadow:none !important; } }
+            `}</style>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+function ReactSubjectCells({ result, assessments, grades }) {
+  const assessmentCells = assessments.map((assessment) => (
+    <td key={assessment.id}>
+      {formatScore(result?.assessment_scores?.[String(assessment.id)])}
+    </td>
+  ));
+  if (!result) {
+    return (
+      <>
+        {assessmentCells}
+        <td>—</td>
+        <td>—</td>
+        <td>—</td>
+      </>
+    );
+  }
+  const calculatedGrade = getGrade(result.total_score, grades);
+  const grade =
+    result.grade && result.grade !== "—" ? result.grade : calculatedGrade.grade;
+  const remark =
+    result.remark && result.remark !== "No grading range configured"
+      ? result.remark
+      : calculatedGrade.remark;
+  return (
+    <>
+      {assessmentCells}
+      <td className="font-semibold">{formatScore(result.total_score)}</td>
+      <td className="font-bold">{grade}</td>
+      <td className="remark-cell">{remark}</td>
+    </>
+  );
+}
+/*
+|--------------------------------------------------------------------------
+| ADMIN RESULTS PAGE
+|--------------------------------------------------------------------------
+*/
+export default function AdminResults() {
+  const [classes, setClasses] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [terms, setTerms] = useState([]);
+  const [grades, setGrades] = useState([]);
+  const [assessmentTypes, setAssessmentTypes] = useState([]);
+  const [schoolSettings, setSchoolSettings] = useState({});
+  const [downloading, setDownloading] = useState(false);
+  const [results, setResults] = useState([]);
+  const [classTeacher, setClassTeacher] = useState({});
+  const [principalSignature, setPrincipalSignature] = useState("");
+  const [classId, setClassId] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [termId, setTermId] = useState("");
+  const [search, setSearch] = useState("");
+  const [template, setTemplate] = useState("modern");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [loadingOptions, setLoadingOptions] = useState(true);
+  const [loadingResults, setLoadingResults] = useState(false);
+  const [error, setError] = useState("");
+  /*
+  |--------------------------------------------------------------------------
+  | LOAD CLASSES, SESSIONS, TERMS AND GRADING SYSTEM
+  |--------------------------------------------------------------------------
+  */
+  const loadOptions = useCallback(async () => {
+    try {
+      setLoadingOptions(true);
+      setError("");
+      const response = await api.get("/admin_results.php", {
+        params: { action: "options" },
+      });
+      const data = response.data;
+      if (!data.success) {
+        throw new Error(data.message || "Unable to load result options.");
+      }
+      const classList = data.classes || [];
+      const sessionList = data.sessions || [];
+      const termList = data.terms || [];
+      const gradeList = data.grades || [];
+      const assessmentList = data.assessment_types || [];
+      setClasses(classList);
+      setSessions(sessionList);
+      setTerms(termList);
+      setGrades(gradeList);
+      setAssessmentTypes(assessmentList);
+      try {
+        const settingsResponse = await api.get("/admin_settings.php");
+        if (settingsResponse.data?.success) {
+          setSchoolSettings(settingsResponse.data.settings || {});
+        }
+      } catch (settingsError) {
+        console.error("Unable to load school settings:", settingsError);
+      }
+      const activeSession =
+        sessionList.find((item) => Number(item.is_active) === 1) ||
+        sessionList[0];
+      if (activeSession) {
+        setSessionId(String(activeSession.id));
+        const sessionTerms = termList.filter(
+          (item) => Number(item.session_id) === Number(activeSession.id),
+        );
+        const activeTerm =
+          sessionTerms.find((item) => Number(item.is_active) === 1) ||
+          sessionTerms.find(
+            (item) => String(item.status || "").toLowerCase() === "open",
+          ) ||
+          sessionTerms[0];
+        setTermId(activeTerm ? String(activeTerm.id) : "");
+      } else {
+        setSessionId("");
+        setTermId("");
+      }
+      if (gradeList.length === 0) {
+        setError(
+          "No grading ranges were returned by the school grading system. Please check the Grading System settings.",
+        );
+      }
+    } catch (err) {
+      console.error("Result options error:", err);
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Unable to load result options.",
+      );
+    } finally {
+      setLoadingOptions(false);
+    }
+  }, []);
+  /*
+  |--------------------------------------------------------------------------
+  | LOAD RESULT RECORDS
+  |--------------------------------------------------------------------------
+  */
+  const loadResults = useCallback(async () => {
+    if (!classId || !sessionId || !termId) {
+      setResults([]);
+      return;
+    }
+    try {
+      setLoadingResults(true);
+      setError("");
+      const response = await api.get("/admin_results.php", {
+        params: {
+          class_id: classId,
+          session_id: sessionId,
+          term_id: termId,
+          search,
+        },
+      });
+      if (!response.data.success) {
+        throw new Error(response.data.message || "Unable to load results.");
+      }
+      setResults(response.data.results || []);
+      setClassTeacher(response.data.class_teacher || {});
+      setPrincipalSignature(response.data.principal_signature || "");
+      // Always use the grading system returned by the backend.
+      if (Array.isArray(response.data.grades)) {
+        setGrades(response.data.grades);
+      }
+      if (Array.isArray(response.data.assessment_types)) {
+        setAssessmentTypes(response.data.assessment_types);
+      }
+    } catch (err) {
+      console.error("Load results error:", err);
+      setResults([]);
+      setError(
+        err.response?.data?.message || err.message || "Unable to load results.",
+      );
+    } finally {
+      setLoadingResults(false);
+    }
+  }, [classId, sessionId, termId, search]);
+  useEffect(() => {
+    loadOptions();
+  }, [loadOptions]);
+  useEffect(() => {
+    loadResults();
+  }, [loadResults]);
+  /*
+  |--------------------------------------------------------------------------
+  | SELECTED FILTERS
+  |--------------------------------------------------------------------------
+  */
+  const filteredTerms = useMemo(
+    () => terms.filter((item) => Number(item.session_id) === Number(sessionId)),
+    [terms, sessionId],
+  );
+  const selectedClass = classes.find(
+    (item) => Number(item.id) === Number(classId),
+  );
+  const selectedSession = sessions.find(
+    (item) => Number(item.id) === Number(sessionId),
+  );
+  const selectedTerm = terms.find((item) => Number(item.id) === Number(termId));
+  /*
+  |--------------------------------------------------------------------------
+  | GET SUBJECTS
+  |--------------------------------------------------------------------------
+  */
+  const subjects = useMemo(() => {
+    const map = new Map();
+    results.forEach((result) => {
+      if (result.subject_id) {
+        map.set(String(result.subject_id), {
+          id: String(result.subject_id),
+          name: result.subject_name,
+        });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }, [results]);
+  /*
+  |--------------------------------------------------------------------------
+  | GROUP RESULTS BY STUDENT
+  |--------------------------------------------------------------------------
+  */
+  const students = useMemo(() => {
+    const studentMap = new Map();
+    results.forEach((result) => {
+      const studentId = String(result.student_id);
+      if (!studentMap.has(studentId)) {
+        studentMap.set(studentId, {
+          student_id: studentId,
+          student_name: result.student_name,
+          admission_no: result.admission_no,
+          passport_photo: result.passport_photo || "",
+          subjectResults: {},
+        });
+      }
+      const student = studentMap.get(studentId);
+      student.subjectResults[String(result.subject_id)] = result;
+    });
+    const studentList = Array.from(studentMap.values()).map((student) => {
+      const availableResults = Object.values(student.subjectResults);
+      const total = availableResults.reduce(
+        (sum, item) => sum + Number(item.total_score || 0),
+        0,
+      );
+      const average =
+        availableResults.length > 0 ? total / availableResults.length : 0;
+      // Overall grade comes from the same school grading system.
+      const overallGrade = getGrade(average, grades);
+      return {
+        ...student,
+        total: Number(total.toFixed(2)),
+        average: Number(average.toFixed(2)),
+        grade: overallGrade.grade,
+        remark: overallGrade.remark,
+      };
+    });
+    // Rank students by average.
+    studentList.sort((a, b) => {
+      if (b.average !== a.average) {
+        return b.average - a.average;
+      }
+      return a.student_name.localeCompare(b.student_name);
+    });
+    // Equal averages receive the same position.
+    let previousAverage = null;
+    let previousPosition = 0;
+    studentList.forEach((student, index) => {
+      if (previousAverage !== null && student.average === previousAverage) {
+        student.position = previousPosition;
+      } else {
+        student.position = index + 1;
+        previousPosition = index + 1;
+      }
+      previousAverage = student.average;
+    });
+    return studentList;
+  }, [results, grades]);
+  /*
+  |--------------------------------------------------------------------------
+  | SUMMARY
+  |--------------------------------------------------------------------------
+  */
+  const summary = useMemo(() => {
+    const totalStudents = students.length;
+    const classAverage =
+      totalStudents > 0
+        ? students.reduce((sum, student) => sum + student.average, 0) /
+          totalStudents
+        : 0;
+    return {
+      students: totalStudents,
+      subjects: subjects.length,
+      average: classAverage,
+      passed: students.filter((student) => student.average >= 40).length,
+      below: students.filter((student) => student.average < 40).length,
+    };
+  }, [students, subjects]);
+  /*
+  |--------------------------------------------------------------------------
+  | SESSION CHANGE
+  |--------------------------------------------------------------------------
+  */
+  const handleSessionChange = (value) => {
+    setSessionId(value);
+    const sessionTerms = terms.filter(
+      (item) => Number(item.session_id) === Number(value),
+    );
+    const activeTerm =
+      sessionTerms.find((item) => Number(item.is_active) === 1) ||
+      sessionTerms.find(
+        (item) => String(item.status || "").toLowerCase() === "open",
+      ) ||
+      sessionTerms[0];
+    setTermId(activeTerm ? String(activeTerm.id) : "");
+  };
+  /*
+  |--------------------------------------------------------------------------
+  | PRINT
+  |--------------------------------------------------------------------------
+  */
+  const handlePrint = () => window.print();
+  const downloadPdf = async (elementId, fileName) => {
+    const exportArea = document.getElementById("result-print-area");
+    if (!exportArea) {
+      setError(
+        "The result sheet is not ready for download. Please refresh and try again.",
+      );
+      return;
+    }
+
+    // Always select reports from the dedicated export area. The preview modal
+    // may contain another copy of the same report IDs.
+    const reportElements =
+      elementId === "result-print-area"
+        ? Array.from(exportArea.querySelectorAll(".result-report"))
+        : Array.from(exportArea.querySelectorAll(".result-report")).filter(
+            (report) => report.id === elementId,
+          );
+
+    if (!reportElements.length) {
+      setError(
+        "No result sheet was found to download. Please refresh and try again.",
+      );
+      return;
+    }
+
+    const previousStyle = exportArea.getAttribute("style");
+
+    try {
+      setDownloading(true);
+      setError("");
+
+      // Bring the real report into the visible browser area before capturing.
+      // Capturing an element positioned far outside the screen can produce
+      // a completely white PDF even when the report exists in the DOM.
+      Object.assign(exportArea.style, {
+        position: "fixed",
+        left: "0",
+        top: "0",
+        right: "auto",
+        bottom: "auto",
+        width: "190mm",
+        height: "auto",
+        minHeight: "0",
+        margin: "0",
+        padding: "0",
+        display: "block",
+        visibility: "visible",
+        opacity: "1",
+        overflow: "visible",
+        transform: "none",
+        zIndex: "2147483647",
+        pointerEvents: "none",
+        background: "#ffffff",
+      });
+
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      if (document.fonts?.ready) await document.fonts.ready;
+
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+        compress: true,
+      });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 5;
+      const availableWidth = pageWidth - margin * 2;
+      const availableHeight = pageHeight - margin * 2;
+
+      for (let index = 0; index < reportElements.length; index += 1) {
+        const report = reportElements[index];
+
+        // Wait for every report image (passport, school logo and signatures)
+        // before html2canvas captures the page.
+        const images = Array.from(report.querySelectorAll("img"));
+        await Promise.all(
+          images.map(async (img) => {
+            if (img.complete && img.naturalWidth > 0) {
+              if (typeof img.decode === "function") {
+                try {
+                  await img.decode();
+                } catch (_) {}
+              }
+              return;
+            }
+
+            await new Promise((resolve) => {
+              const finish = () => resolve();
+              img.addEventListener("load", finish, { once: true });
+              img.addEventListener("error", finish, { once: true });
+              window.setTimeout(finish, 10000);
+            });
+
+            if (
+              img.complete &&
+              img.naturalWidth > 0 &&
+              typeof img.decode === "function"
+            ) {
+              try {
+                await img.decode();
+              } catch (_) {}
+            }
+          }),
+        );
+
+        const canvas = await html2canvas(report, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          backgroundColor: "#ffffff",
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          windowWidth: Math.max(
+            document.documentElement.clientWidth,
+            report.scrollWidth,
+          ),
+          windowHeight: Math.max(
+            document.documentElement.clientHeight,
+            report.scrollHeight,
+          ),
+        });
+
+        if (!canvas.width || !canvas.height) {
+          throw new Error("The result sheet could not be rendered.");
+        }
+
+        // Guard against silently saving another completely white page.
+        const context = canvas.getContext("2d");
+        const pixels = context.getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        ).data;
+        let hasVisibleContent = false;
+        const sampleStep = Math.max(
+          4,
+          Math.floor((canvas.width * canvas.height) / 12000) * 4,
+        );
+        for (let pixel = 0; pixel < pixels.length; pixel += sampleStep) {
+          if (
+            pixels[pixel] < 245 ||
+            pixels[pixel + 1] < 245 ||
+            pixels[pixel + 2] < 245
+          ) {
+            hasVisibleContent = true;
+            break;
+          }
+        }
+        if (!hasVisibleContent) {
+          throw new Error(
+            "The report preview rendered as a blank page. Please check the result preview before downloading.",
+          );
+        }
+
+        const scale = Math.min(
+          availableWidth / canvas.width,
+          availableHeight / canvas.height,
+        );
+        const imageWidth = canvas.width * scale;
+        const imageHeight = canvas.height * scale;
+        const x = (pageWidth - imageWidth) / 2;
+        const y = margin;
+        if (index > 0) pdf.addPage("a4", "portrait");
+        pdf.addImage(
+          canvas.toDataURL("image/jpeg", 0.96),
+          "JPEG",
+          x,
+          y,
+          imageWidth,
+          imageHeight,
+          undefined,
+          "FAST",
+        );
+      }
+
+      pdf.save(fileName);
+    } catch (downloadError) {
+      console.error("PDF download error:", downloadError);
+      setError(
+        downloadError?.message ||
+          "Unable to create the PDF. Please refresh the page and try again.",
+      );
+    } finally {
+      if (previousStyle === null) {
+        exportArea.removeAttribute("style");
+      } else {
+        exportArea.setAttribute("style", previousStyle);
+      }
+      setDownloading(false);
+    }
+  };
+
+  const makeFilePart = (value) =>
+    String(value || "result")
+      .trim()
+      .replace(/[^a-z0-9]+/gi, "-")
+      .replace(/^-|-$/g, "")
+      .toLowerCase();
+  const handleDownloadAll = () => {
+    if (!students.length) return;
+    downloadPdf(
+      "result-print-area",
+      `${makeFilePart(selectedClass?.name)}-${makeFilePart(selectedSession?.session_name)}-${makeFilePart(selectedTerm?.term_name)}-all-results.pdf`,
+    );
+  };
+  const handleDownloadStudent = (student) => {
+    downloadPdf(
+      `student-result-${student.student_id}`,
+      `${makeFilePart(student.student_name)}-${makeFilePart(selectedTerm?.term_name)}-result.pdf`,
+    );
+  };
+  /*
+  |--------------------------------------------------------------------------
+  | LOADING SCREEN
+  |--------------------------------------------------------------------------
+  */
+  if (loadingOptions) {
+    return (
+      <AppLayout>
+        <div className="p-6 text-gray-500">Loading result sheet...</div>
+      </AppLayout>
+    );
+  }
+  /*
+  |--------------------------------------------------------------------------
+  | PAGE
+  |--------------------------------------------------------------------------
+  */
+  return (
+    <AppLayout>
+      <div className="admin-results-page space-y-6 p-4 md:p-6">
+        <style>{`
+          @media print {
+            @page {
+              size: A4 portrait;
+              margin: 5mm;
+            }
+            body * {
+              visibility: hidden !important;
+            }
+            #result-print-area,
+            #result-print-area * {
+              visibility: visible !important;
+            }
+            #result-print-area {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              background: white !important;
+              padding: 0 !important;
+              margin: 0 !important;
+            }
+            .no-print {
+              display: none !important;
+            }
+            .result-report {
+              width: 190mm !important;
+              min-height: 277mm !important;
+              margin: 0 auto !important;
+              box-shadow: none !important;
+            }
+            .report-table-wrap {
+              overflow: visible !important;
+            }
+            .report-table, .report-table tr {
+              page-break-inside: avoid;
+            }
+          }
+        `}</style>
+        {/* PAGE HEADER */}
+        <div className="no-print flex flex-col justify-between gap-3 md:flex-row md:items-center">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800">Result Sheets</h1>
+            <p className="mt-1 text-sm text-gray-500">
+              View, preview and print class academic results.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              disabled={!students.length}
+              className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Preview Result Sheet
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadAll}
+              disabled={!students.length || downloading}
+              className="rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {downloading ? "Preparing PDF..." : "Download All Results"}
+            </button>
+          </div>
+        </div>
+        {/* ERROR */}
+        {error && (
+          <div className="no-print rounded-xl bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+        {/* GRADING SYSTEM INFORMATION */}
+        <div className="no-print rounded-2xl bg-white p-4 shadow-sm">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold text-gray-800">
+                School Grading System
+              </p>
+              <p className="mt-1 text-sm text-gray-500">
+                Grades and remarks are retrieved automatically from the school's
+                grading settings.
+              </p>
+            </div>
+            <div className="text-sm font-semibold text-gray-700">
+              {grades.length} grading range(s) loaded
+            </div>
+          </div>
+        </div>
+        {/* FILTERS */}
+        <div className="no-print grid grid-cols-1 gap-4 rounded-2xl bg-white p-5 shadow-sm md:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-600">
+              Class
+            </label>
+            <select
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Select class</option>
+              {classes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-600">
+              Academic Session
+            </label>
+            <select
+              value={sessionId}
+              onChange={(e) => handleSessionChange(e.target.value)}
+              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Select session</option>
+              {sessions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.session_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-600">
+              Term
+            </label>
+            <select
+              value={termId}
+              onChange={(e) => setTermId(e.target.value)}
+              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Select term</option>
+              {filteredTerms.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.term_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-600">
+              Search Student
+            </label>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name or admission number"
+              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        </div>
+        {/* SUMMARY CARDS */}
+        <div className="no-print grid grid-cols-2 gap-3 md:grid-cols-5">
+          {[
+            { label: "Students", value: summary.students },
+            { label: "Subjects", value: summary.subjects },
+            {
+              label: "Class Average",
+              value: formatScore(summary.average),
+            },
+            { label: "Passed (40+)", value: summary.passed },
+            { label: "Below 40", value: summary.below },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="rounded-2xl bg-white p-4 shadow-sm"
+            >
+              <p className="text-sm text-gray-500">{item.label}</p>
+              <p className="mt-2 text-2xl font-bold text-gray-800">
+                {item.value}
+              </p>
+            </div>
+          ))}
+        </div>
+        {/* TEMPLATE SELECTOR */}
+        <div className="no-print flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="font-bold text-gray-800">Result Sheet Design</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Select a layout before opening the preview.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {templates.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => setTemplate(item.value)}
+                className={`rounded-xl px-4 py-3 text-sm font-semibold ${
+                  template === item.value
+                    ? "bg-blue-600 text-white"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* RESULT RECORDS */}
+        <div className="no-print rounded-2xl bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold text-gray-800">Result Records</h2>
+              <p className="mt-1 text-sm text-gray-500">
+                {loadingResults
+                  ? "Loading results..."
+                  : `${results.length} subject result records loaded`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadResults}
+              disabled={loadingResults}
+              className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+            >
+              {loadingResults ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
+          {!classId || !sessionId || !termId ? (
+            <p className="py-10 text-center text-gray-500">
+              Select a class, session and term to view results.
+            </p>
+          ) : loadingResults ? (
+            <p className="py-10 text-center text-gray-500">
+              Loading student results...
+            </p>
+          ) : students.length === 0 ? (
+            <p className="py-10 text-center text-gray-500">
+              No result records found for this selection.
+            </p>
+          ) : (
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-100 text-gray-600">
+                  <tr>
+                    <th className="p-3">Position</th>
+                    <th className="p-3">Student</th>
+                    <th className="p-3">Admission No.</th>
+                    <th className="p-3">Subjects</th>
+                    <th className="p-3">Total</th>
+                    <th className="p-3">Average</th>
+                    <th className="p-3">Grade</th>
+                    <th className="p-3">Remark</th>
+                    <th className="p-3">Download</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((student) => (
+                    <tr
+                      key={student.student_id}
+                      className="odd:bg-white even:bg-gray-50"
+                    >
+                      <td className="p-3 font-semibold">
+                        {getPositionLabel(student.position)}
+                      </td>
+                      <td className="p-3 font-medium text-gray-800">
+                        {student.student_name}
+                      </td>
+                      <td className="p-3">{student.admission_no || "—"}</td>
+                      <td className="p-3">
+                        {Object.keys(student.subjectResults).length}
+                      </td>
+                      <td className="p-3 font-semibold">
+                        {formatScore(student.total)}
+                      </td>
+                      <td className="p-3">{formatScore(student.average)}</td>
+                      <td className="p-3 font-bold">{student.grade}</td>
+                      <td className="p-3">{student.remark}</td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadStudent(student)}
+                          disabled={downloading}
+                          className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          Download PDF
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+        {/* PRINT AREA */}
+        <div
+          id="result-print-area"
+          style={{
+            position: "absolute",
+            left: "-10000px",
+            top: 0,
+            width: "190mm",
+            background: "#fff",
+            pointerEvents: "none",
+          }}
+        >
+          <ResultReport
+            students={students}
+            subjects={subjects}
+            assessmentTypes={assessmentTypes}
+            selectedClass={selectedClass}
+            selectedSession={selectedSession}
+            selectedTerm={selectedTerm}
+            template={template}
+            grades={grades}
+            schoolSettings={schoolSettings}
+            classTeacher={classTeacher}
+            principalSignature={principalSignature}
+          />
+        </div>
+        {/* PREVIEW MODAL */}
+        {previewOpen && (
+          <div className="no-print fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 md:p-6">
+            <div className="flex max-h-[95vh] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-gray-100 shadow-2xl">
+              <div className="flex flex-col gap-3 bg-white p-4 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <h2 className="text-lg font-bold text-gray-800">
+                    Result Sheet Preview
+                  </h2>
+                  <p className="text-sm text-gray-500">
+                    {
+                      templates.find((item) => item.value === template)
+                        ?.description
+                    }
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={template}
+                    onChange={(e) => setTemplate(e.target.value)}
+                    className="rounded-xl bg-gray-100 px-3 py-2 text-sm outline-none"
+                  >
+                    {templates.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label} Template
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleDownloadAll}
+                    disabled={downloading || !students.length}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {downloading ? "Preparing PDF..." : "Download All PDF"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrint}
+                    className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Print Result
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewOpen(false)}
+                    className="rounded-xl bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-300"
+                  >
+                    Close Preview
+                  </button>
+                </div>
+              </div>
+              <div className="overflow-auto p-4 md:p-6">
+                <div className="mx-auto w-[190mm] max-w-full bg-white p-2 shadow-sm">
+                  <ResultReport
+                    students={students}
+                    subjects={subjects}
+                    assessmentTypes={assessmentTypes}
+                    selectedClass={selectedClass}
+                    selectedSession={selectedSession}
+                    selectedTerm={selectedTerm}
+                    template={template}
+                    grades={grades}
+                    schoolSettings={schoolSettings}
+                    classTeacher={classTeacher}
+                    principalSignature={principalSignature}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}
