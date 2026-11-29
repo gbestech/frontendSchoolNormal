@@ -34,6 +34,6 @@ export default function RoleRedirect() {
       return <Navigate to="/student" replace />;
 
     default:
-      return <Navigate to="/login" replace />;
+      return <Navigate to="/staff" replace />;
   }
 }

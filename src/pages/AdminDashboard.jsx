@@ -106,7 +106,6 @@ export default function AdminDashboard() {
                 to={card.link}
                 className="group rounded-2xl bg-white p-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg"
               >
-                {/* Icon and Number */}
                 <div className="flex items-start justify-between">
                   <div
                     className={`flex h-14 w-14 items-center justify-center rounded-2xl ${card.color} text-3xl`}
@@ -119,7 +118,6 @@ export default function AdminDashboard() {
                   </span>
                 </div>
 
-                {/* Card Details */}
                 <div className="mt-6">
                   <h3 className="text-lg font-bold text-gray-800 transition group-hover:text-blue-700">
                     {card.title}
@@ -130,7 +128,6 @@ export default function AdminDashboard() {
                   </p>
                 </div>
 
-                {/* Action */}
                 <div className="mt-6 flex items-center justify-between">
                   <span className={`text-sm font-bold ${card.iconColor}`}>
                     Open Module
@@ -142,6 +139,35 @@ export default function AdminDashboard() {
                 </div>
               </Link>
             ))}
+          </div>
+        </div>
+
+        {/* Unlock Class Results */}
+        <div className="rounded-2xl bg-white p-6 shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-green-100 text-3xl">
+                🔓
+              </div>
+
+              <div>
+                <h2 className="text-lg font-bold text-gray-800">
+                  Unlock Class Results
+                </h2>
+
+                <p className="mt-1 text-sm leading-6 text-gray-500">
+                  Manage result publication and unlock results for selected
+                  classes, academic sessions and terms.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/admin/results"
+              className="inline-flex items-center justify-center rounded-xl bg-green-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-green-700"
+            >
+              Manage Results →
+            </Link>
           </div>
         </div>
 

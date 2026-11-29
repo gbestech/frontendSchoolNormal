@@ -11,6 +11,7 @@ import AdminDashboard from "./pages/AdminDashboard";
 import TeacherDashboard from "./pages/TeacherDashboard";
 import ParentDashboard from "./pages/ParentDashboard";
 import StudentDashboard from "./pages/StudentDashboard";
+import StaffDashboard from "./pages/StaffDashboard";
 
 // General
 import Placeholder from "./pages/Placeholder";
@@ -24,6 +25,7 @@ import LinkStudent from "./pages/LinkStudent";
 import ParentChildren from "./pages/ParentChildren";
 
 // Teacher pages
+import TeacherProfile from "./pages/TeacherProfile";
 import TeacherClasses from "./pages/TeacherClasses";
 import TeacherSubjects from "./pages/TeacherSubjects";
 import TeacherStudents from "./pages/TeacherStudents";
@@ -56,15 +58,51 @@ import AdminRatingLevels from "./pages/AdminRatingLevels";
 import AdminAttendance from "./pages/AdminAttendance";
 import AdminResults from "./pages/AdminResults";
 
+// Admin Permissions
+import AdminPermissions from "./pages/AdminPermissions";
+import ChangePassword from "./pages/ChangePassword";
+
 export default function App() {
   return (
     <Routes>
-      {/* PUBLIC ROUTES */}
+      {/* =====================================
+          PUBLIC ROUTES
+      ===================================== */}
+
       <Route path="/login" element={<Login />} />
+
       <Route path="/" element={<RoleRedirect />} />
+
       <Route path="/dashboard" element={<RoleRedirect />} />
 
-      {/* STUDENT ROUTES */}
+      {/* =====================================
+          GENERAL STAFF ROUTE
+          Driver, Accountant, Bursar, Librarian,
+          Nurse, Secretary, Principal, etc.
+      ===================================== */}
+
+      <Route
+        path="/staff"
+        element={
+          <ProtectedRoute>
+            <StaffDashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/staff/change-password"
+        element={
+          <ProtectedRoute>
+            <ChangePassword />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* =====================================
+          STUDENT ROUTES
+      ===================================== */}
+
       <Route
         path="/student"
         element={
@@ -114,12 +152,15 @@ export default function App() {
         path="/student/change-password"
         element={
           <ProtectedRoute role="student">
-            <Placeholder title="Change Password" />
+            <ChangePassword />
           </ProtectedRoute>
         }
       />
 
-      {/* PARENT ROUTES */}
+      {/* =====================================
+          PARENT ROUTES
+      ===================================== */}
+
       <Route
         path="/parent"
         element={
@@ -169,17 +210,29 @@ export default function App() {
         path="/parent/change-password"
         element={
           <ProtectedRoute role="parent">
-            <Placeholder title="Change Password" />
+            <ChangePassword />
           </ProtectedRoute>
         }
       />
 
-      {/* TEACHER ROUTES */}
+      {/* =====================================
+          TEACHER ROUTES
+      ===================================== */}
+
       <Route
         path="/teacher"
         element={
           <ProtectedRoute role="teacher">
             <TeacherDashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/teacher/profile"
+        element={
+          <ProtectedRoute role="teacher">
+            <TeacherProfile />
           </ProtectedRoute>
         }
       />
@@ -229,7 +282,8 @@ export default function App() {
         }
       />
 
-      {/* TEACHER AFFECTIVE AND PSYCHOMOTOR ASSESSMENTS */}
+      {/* TEACHER ASSESSMENTS */}
+
       <Route
         path="/teacher/assessments"
         element={
@@ -261,12 +315,15 @@ export default function App() {
         path="/teacher/change-password"
         element={
           <ProtectedRoute role="teacher">
-            <Placeholder title="Change Password" />
+            <ChangePassword />
           </ProtectedRoute>
         }
       />
 
-      {/* ADMIN ROUTES */}
+      {/* =====================================
+          ADMIN ROUTES
+      ===================================== */}
+
       <Route
         path="/admin"
         element={
@@ -285,6 +342,19 @@ export default function App() {
         }
       />
 
+      {/* PERMISSION MANAGEMENT */}
+
+      <Route
+        path="/admin/permissions"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminPermissions />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* STAFF MANAGEMENT */}
+
       <Route
         path="/admin/teachers"
         element={
@@ -293,6 +363,8 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+
+      {/* ACADEMIC MANAGEMENT */}
 
       <Route
         path="/admin/classes"
@@ -322,6 +394,7 @@ export default function App() {
       />
 
       {/* ACADEMIC SETUP */}
+
       <Route
         path="/admin/settings"
         element={
@@ -395,6 +468,7 @@ export default function App() {
       />
 
       {/* ADMIN RESULTS */}
+
       <Route
         path="/admin/results"
         element={
@@ -414,6 +488,7 @@ export default function App() {
       />
 
       {/* ADMIN ATTENDANCE */}
+
       <Route
         path="/admin/attendance"
         element={
@@ -433,6 +508,7 @@ export default function App() {
       />
 
       {/* FINANCE */}
+
       <Route
         path="/admin/fee-categories"
         element={
@@ -443,6 +519,7 @@ export default function App() {
       />
 
       {/* NOTIFICATIONS */}
+
       <Route
         path="/admin/notification-settings"
         element={
@@ -453,6 +530,7 @@ export default function App() {
       />
 
       {/* OTHER ADMIN PAGES */}
+
       <Route
         path="/admin/custom-fields"
         element={
@@ -466,12 +544,13 @@ export default function App() {
         path="/admin/change-password"
         element={
           <ProtectedRoute role="admin">
-            <Placeholder title="Change Password" />
+            <ChangePassword />
           </ProtectedRoute>
         }
       />
 
       {/* ADMIN REGISTRATION */}
+
       <Route
         path="/register-student"
         element={
@@ -499,7 +578,10 @@ export default function App() {
         }
       />
 
-      {/* FALLBACK */}
+      {/* =====================================
+          FALLBACK
+      ===================================== */}
+
       <Route path="*" element={<RoleRedirect />} />
     </Routes>
   );

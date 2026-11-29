@@ -17,19 +17,29 @@ export default function ProtectedRoute({ children, role }) {
     );
   }
 
-  // Redirect unauthenticated users
-  if (!isAuthenticated || !user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
-
   // Normalize roles
-  const userRole = String(user.role || "")
+  const userRole = String(user?.role || "")
     .trim()
     .toLowerCase();
 
   const requiredRole = String(role || "")
     .trim()
     .toLowerCase();
+
+  // Temporary authentication diagnostic
+  console.log("AUTH CHECK:", {
+    user,
+    userRole,
+    requiredRole,
+    isAuthenticated,
+    loading,
+    currentPath: location.pathname,
+  });
+
+  // Redirect unauthenticated users
+  if (!isAuthenticated || !user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
 
   // Prevent access to another role's pages
   if (requiredRole && userRole !== requiredRole) {

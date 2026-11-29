@@ -81,7 +81,10 @@ const menus = {
     {
       title: "Account",
       icon: "⚙️",
-      items: [{ label: "Change Password", to: "/teacher/change-password" }],
+      items: [
+        { label: "My Profile", to: "/teacher/profile" },
+        { label: "Change Password", to: "/teacher/change-password" },
+      ],
     },
   ],
 
@@ -92,12 +95,21 @@ const menus = {
       items: [{ label: "Overview", to: "/admin" }],
     },
     {
+      title: "Account",
+      icon: "⚙️",
+      items: [
+        { label: "My Profile", to: "/admin/profile" },
+        { label: "Change Password", to: "/admin/change-password" },
+      ],
+    },
+    {
       title: "School Management",
       icon: "🏫",
       items: [
-        { label: "Students", to: "/admin/students" },
+        // { label: "Students", to: "/admin/students" },
         { label: "Register Student", to: "/register-student" },
         { label: "Teachers", to: "/admin/teachers" },
+        // { label: "Teacher Profiles", to: "/admin/teacher-profiles" },
         { label: "Parents", to: "/admin/parents" },
         { label: "Register Parent", to: "/register-parent" },
         { label: "Classes", to: "/admin/classes" },
@@ -152,6 +164,7 @@ const menus = {
       items: [
         { label: "School Settings", to: "/admin/settings" },
         { label: "Notification Settings", to: "/admin/notification-settings" },
+        { label: "Permission Management", to: "/admin/permissions" },
         { label: "Change Password", to: "/admin/change-password" },
       ],
     },
@@ -177,6 +190,7 @@ export default function Sidebar({
   const role = user?.role?.toLowerCase() || "student";
   const userMenus = menus[role] || [];
 
+  // Load school settings for admin sidebar.
   useEffect(() => {
     let mounted = true;
 
@@ -191,6 +205,7 @@ export default function Sidebar({
         const settings = response.data?.settings || response.data || {};
 
         setSchoolName(settings.school_name || "School Management System");
+
         setSchoolLogo(getSchoolAssetUrl(settings.logo || ""));
         setLogoError(false);
       } catch (error) {
@@ -205,18 +220,22 @@ export default function Sidebar({
     };
   }, [role]);
 
+  // Close mobile sidebar after navigation.
   useEffect(() => {
     if (mobileOpen && onCloseMobile) {
       onCloseMobile();
     }
   }, [location.pathname]);
 
+  // Automatically open the menu containing the active page.
   useEffect(() => {
     const activeMenu = {};
 
     userMenus.forEach((menu, index) => {
       const hasActiveItem = menu.items.some(
-        (item) => item.to === location.pathname,
+        (item) =>
+          location.pathname === item.to ||
+          (item.to !== "/" && location.pathname.startsWith(`${item.to}/`)),
       );
 
       if (hasActiveItem) {
@@ -237,6 +256,7 @@ export default function Sidebar({
     }));
   };
 
+  // Filter menu sections and links.
   const filteredMenus = userMenus
     .map((menu) => {
       const term = search.trim().toLowerCase();
@@ -258,10 +278,16 @@ export default function Sidebar({
     })
     .filter(Boolean);
 
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => {
+    return (
+      location.pathname === path ||
+      (path !== "/" && location.pathname.startsWith(`${path}/`))
+    );
+  };
 
   return (
     <>
+      {/* Mobile overlay */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
@@ -280,7 +306,7 @@ export default function Sidebar({
         `}
       >
         {/* School Header */}
-        <div className="flex h-20 items-center gap-3 px-5">
+        <div className="flex h-20 shrink-0 items-center gap-3 px-5">
           {schoolLogo && !logoError ? (
             <img
               src={schoolLogo}
@@ -289,7 +315,7 @@ export default function Sidebar({
               className="h-10 w-10 rounded-lg bg-white object-contain p-1"
             />
           ) : (
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-600 text-xl font-bold">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xl font-bold">
               S
             </div>
           )}
@@ -304,7 +330,7 @@ export default function Sidebar({
 
         {/* Search */}
         {!collapsed && (
-          <div className="px-4 pb-4">
+          <div className="shrink-0 px-4 pb-4">
             <input
               type="text"
               value={search}
@@ -318,8 +344,8 @@ export default function Sidebar({
         {/* Navigation */}
         <nav className="flex-1 space-y-2 overflow-y-auto px-3 pb-5">
           {filteredMenus.map((menu) => {
-            const originalIndex = userMenus.indexOf(
-              userMenus.find((item) => item.title === menu.title),
+            const originalIndex = userMenus.findIndex(
+              (item) => item.title === menu.title,
             );
 
             const expanded =
@@ -329,16 +355,17 @@ export default function Sidebar({
 
             return (
               <div key={menu.title}>
+                {/* Menu heading */}
                 <button
                   type="button"
                   onClick={() => {
                     if (collapsed) return;
                     toggleMenu(originalIndex);
                   }}
+                  title={collapsed ? menu.title : ""}
                   className={`
                     flex w-full items-center justify-between
-                    rounded-lg px-3 py-3 text-left
-                    transition
+                    rounded-lg px-3 py-3 text-left transition
                     ${
                       hasActiveItem
                         ? "bg-slate-800 text-white"
@@ -363,6 +390,7 @@ export default function Sidebar({
                   )}
                 </button>
 
+                {/* Expanded menu links */}
                 {!collapsed && expanded && (
                   <div className="ml-5 mt-1 space-y-1">
                     {menu.items.map((item) => (
@@ -387,6 +415,7 @@ export default function Sidebar({
                   </div>
                 )}
 
+                {/* Collapsed menu links */}
                 {collapsed && (
                   <div className="mt-1 space-y-1">
                     {menu.items.map((item) => (
@@ -422,12 +451,13 @@ export default function Sidebar({
         </nav>
 
         {/* Footer */}
-        <div className="p-4">
+        <div className="shrink-0 p-4">
           {!collapsed && (
             <div className="rounded-lg bg-slate-800 p-3">
               <p className="truncate text-sm font-semibold">
                 {user?.full_name || user?.name || "User"}
               </p>
+
               <p className="mt-1 text-xs capitalize text-slate-400">
                 {role} Account
               </p>

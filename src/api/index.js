@@ -7,7 +7,6 @@ export const api = axios.create({
 });
 
 // Automatically handle FormData uploads.
-// The browser will set the multipart boundary correctly.
 api.interceptors.request.use(
     (config) => {
         if (
@@ -94,6 +93,7 @@ export const adminApi = {
     deleteUser: (id) =>
         api.delete(`/admin_users.php?id=${id}`),
 
+    // Existing teacher management
     teachers: () =>
         api.get("/admin_teachers.php"),
 
@@ -113,6 +113,7 @@ export const adminApi = {
         });
     },
 
+    // Classes
     classes: () =>
         api.get("/admin_classes.php"),
 
@@ -289,6 +290,104 @@ export const adminApi = {
 
     deleteFeeCategory: (id) =>
         api.delete(`/admin_fee_categories.php?id=${id}`),
+};
+
+// ==============================
+// STAFF MANAGEMENT API
+// ==============================
+export const staffApi = {
+    // Get all staff members.
+    getAll: (params = {}) =>
+        api.get("/admin_staff.php", { params }),
+
+    // Get one staff member.
+    getOne: (id) =>
+        api.get(`/admin_staff.php?id=${id}`),
+
+    // Create staff member.
+    create: (data) =>
+        api.post("/admin_staff.php", data),
+
+    // Update staff member.
+    update: (id, data) =>
+        api.put(`/admin_staff.php?id=${id}`, data),
+
+    // Delete staff member.
+    delete: (id) =>
+        api.delete(`/admin_staff.php?id=${id}`),
+
+    // Assign classes to teaching staff.
+    assignClasses: (user_id, classIds) => {
+        const class_ids = Array.isArray(classIds)
+            ? classIds.map(Number).filter((id) => id > 0)
+            : Number(classIds) > 0
+                ? [Number(classIds)]
+                : [];
+
+        return api.post("/admin_staff.php?action=assign", {
+            user_id: Number(user_id),
+            class_ids,
+        });
+    },
+};
+
+// ==============================
+// ROLE MANAGEMENT API
+// Uses existing roles.php
+// ==============================
+export const roleApi = {
+    // Get available roles.
+    getAll: () =>
+        api.get("/roles.php"),
+
+    // Create a role.
+    create: (data) =>
+        api.post("/roles.php", data),
+
+    // Update a role.
+    update: (id, data) =>
+        api.put(`/roles.php?id=${id}`, data),
+
+    // Delete a role.
+    delete: (id) =>
+        api.delete(`/roles.php?id=${id}`),
+};
+
+// ==============================
+// PERMISSION MANAGEMENT API
+// ==============================
+export const permissionApi = {
+    // Get all available permissions.
+    getAll: () =>
+        api.get("/admin_permissions.php"),
+
+    // Get permissions assigned to a role.
+    getRolePermissions: (role_id) =>
+        api.get(`/admin_permissions.php?role_id=${role_id}`),
+
+    // Get permissions assigned to an individual user.
+    getUserPermissions: (user_id) =>
+        api.get(`/admin_permissions.php?user_id=${user_id}`),
+
+    // Save permissions for a role.
+    saveRolePermissions: (role_id, permissions) =>
+        api.post("/admin_permissions.php?action=save_role", {
+            role_id: Number(role_id),
+            permissions,
+        }),
+
+    // Save individual user permissions.
+    saveUserPermissions: (user_id, permissions) =>
+        api.post("/admin_permissions.php?action=save_user", {
+            user_id: Number(user_id),
+            permissions,
+        }),
+
+    // Remove individual user permission overrides.
+    resetUserPermissions: (user_id) =>
+        api.delete(
+            `/admin_permissions.php?action=reset_user&user_id=${user_id}`
+        ),
 };
 
 // ==============================

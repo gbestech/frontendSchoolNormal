@@ -1,1265 +1,1262 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import AppLayout from "../layouts/AppLayout";
 import { api } from "../api";
-import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
-const templates = [
-  {
-    value: "classic",
-    label: "Classic",
-    description: "Formal traditional school report",
-  },
-  {
-    value: "modern",
-    label: "Modern",
-    description: "Clean report with coloured headings",
-  },
-  {
-    value: "compact",
-    label: "Compact",
-    description: "Space-saving result sheet",
-  },
-];
-const formatScore = (value) => {
-  if (value === null || value === undefined || value === "") return "—";
-  const number = Number(value);
-  return Number.isFinite(number) ? String(Number(number.toFixed(1))) : "—";
+
+const getImageUrl = (path) => {
+  if (!path) return "";
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    return path;
+  }
+  return `${window.location.origin}${path.startsWith("/") ? "" : "/"}${path}`;
 };
-/*
-|--------------------------------------------------------------------------
-| GET GRADE FROM THE SCHOOL GRADING SYSTEM
-|--------------------------------------------------------------------------
-| All grades come from the grading_system table through admin_results.php.
-*/
-const getGrade = (score, grades = []) => {
-  const numericScore = Number(score);
-  if (!Number.isFinite(numericScore) || !Array.isArray(grades)) {
-    return {
-      grade: "—",
-      remark: "No grading range configured",
-    };
-  }
-  const matched = grades.find((item) => {
-    const minimum = Number(item.min_score);
-    const maximum = Number(item.max_score);
-    return (
-      Number.isFinite(minimum) &&
-      Number.isFinite(maximum) &&
-      numericScore >= minimum &&
-      numericScore <= maximum
-    );
-  });
-  if (!matched) {
-    return {
-      grade: "—",
-      remark: "No grading range configured",
-    };
-  }
-  return {
-    grade: matched.grade || "—",
-    remark: matched.remark || "—",
-  };
-};
-const getPositionLabel = (position) => {
-  const remainder = position % 100;
-  if (remainder >= 11 && remainder <= 13) {
-    return `${position}th`;
-  }
-  switch (position % 10) {
-    case 1:
-      return `${position}st`;
-    case 2:
-      return `${position}nd`;
-    case 3:
-      return `${position}rd`;
-    default:
-      return `${position}th`;
-  }
-};
-/*
-|--------------------------------------------------------------------------
-| RESULT REPORT COMPONENT
-|--------------------------------------------------------------------------
-*/
-function getSchoolLogoUrl(path) {
-  if (!path || typeof path !== "string") return "";
-  const cleanPath = path.trim();
-  if (/^https?:\/\//i.test(cleanPath)) return cleanPath;
-  return `http://localhost${cleanPath.startsWith("/") ? "" : "/"}${cleanPath}`;
-}
-function ResultReport({
-  students,
-  assessmentTypes,
-  selectedClass,
-  selectedSession,
-  selectedTerm,
-  template,
-  grades,
-  schoolSettings = {},
-  classTeacher = {},
-  principalSignature = "",
-}) {
-  const isModern = template === "modern";
-  const headingColor = isModern ? "#1d4ed8" : "#172554";
-  const logoUrl = getSchoolLogoUrl(schoolSettings.logo);
-  return (
-    <div className="result-report-list">
-      {students.map((student, studentIndex) => {
-        const subjectResults = Object.values(student.subjectResults || {});
-        return (
-          <section
-            key={student.student_id}
-            id={`student-result-${student.student_id}`}
-            className={`result-report template-${template}`}
-            style={{ "--heading-color": headingColor }}
-          >
-            <header className="report-school-header">
-              {logoUrl ? (
-                <img
-                  className="report-school-logo"
-                  src={logoUrl}
-                  alt="School logo"
-                />
-              ) : null}
-              <div className="report-school-details">
-                <h1>{schoolSettings.school_name || "SCHOOL NAME"}</h1>
-                {schoolSettings.address && <p>{schoolSettings.address}</p>}
-                <p>
-                  {[schoolSettings.phone, schoolSettings.email]
-                    .filter(Boolean)
-                    .join(" | ")}
-                </p>
-                {schoolSettings.motto && (
-                  <p className="report-motto">{schoolSettings.motto}</p>
-                )}
-              </div>
-            </header>
-            <div className="report-title-block">
-              <h2>STUDENT ACADEMIC REPORT</h2>
-              <p>OFFICIAL TERM RESULT</p>
-            </div>
-            <div className="report-student-meta">
-              <div className="report-student-photo-wrap">
-                {student.passport_photo ? (
-                  <img
-                    className="report-student-photo"
-                    src={getSchoolLogoUrl(student.passport_photo)}
-                    alt={`${student.student_name} passport`}
-                    crossOrigin="anonymous"
-                  />
-                ) : (
-                  <div className="report-student-photo-placeholder">
-                    Passport Photo
-                  </div>
-                )}
-              </div>
-              <div>
-                <strong>Student:</strong> {student.student_name}
-              </div>
-              <div>
-                <strong>Admission No.:</strong> {student.admission_no || "—"}
-              </div>
-              <div>
-                <strong>Class:</strong> {selectedClass?.name || "—"}
-              </div>
-              <div>
-                <strong>Session:</strong> {selectedSession?.session_name || "—"}
-              </div>
-              <div>
-                <strong>Term:</strong> {selectedTerm?.term_name || "—"}
-              </div>
-              <div>
-                <strong>Position:</strong> {getPositionLabel(student.position)}
-              </div>
-            </div>
-            <table className="report-table">
-              <thead>
-                <tr>
-                  <th>Subject</th>
-                  {assessmentTypes.map((assessment) => (
-                    <th key={assessment.id}>{assessment.assessment_name}</th>
-                  ))}
-                  <th>Total</th>
-                  <th>Grade</th>
-                  <th>Remark</th>
-                </tr>
-              </thead>
-              <tbody>
-                {subjectResults.map((result) => {
-                  const calculated = getGrade(result.total_score, grades);
-                  const grade =
-                    result.grade && result.grade !== "—"
-                      ? result.grade
-                      : calculated.grade;
-                  const remark =
-                    result.remark &&
-                    result.remark !== "No grading range configured"
-                      ? result.remark
-                      : calculated.remark;
-                  return (
-                    <tr key={`${student.student_id}-${result.subject_id}`}>
-                      <td className="subject-name">{result.subject_name}</td>
-                      {assessmentTypes.map((assessment) => (
-                        <td key={assessment.id}>
-                          {formatScore(
-                            result.assessment_scores?.[String(assessment.id)],
-                          )}
-                        </td>
-                      ))}
-                      <td className="score-strong">
-                        {formatScore(result.total_score)}
-                      </td>
-                      <td className="score-strong">{grade}</td>
-                      <td>{remark}</td>
-                    </tr>
-                  );
-                })}
-                {subjectResults.length === 0 && (
-                  <tr>
-                    <td colSpan={assessmentTypes.length + 4}>
-                      No subject results available.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-            <div className="report-summary-grid">
-              <div>
-                <span>Total Score</span>
-                <strong>{formatScore(student.total)}</strong>
-              </div>
-              <div>
-                <span>Average</span>
-                <strong>{formatScore(student.average)}%</strong>
-              </div>
-              <div>
-                <span>Position</span>
-                <strong>{getPositionLabel(student.position)}</strong>
-              </div>
-              <div>
-                <span>Overall Grade</span>
-                <strong>{student.grade}</strong>
-              </div>
-              <div>
-                <span>Overall Remark</span>
-                <strong>{student.remark}</strong>
-              </div>
-            </div>
-            <div className="report-footer">
-              <div className="signature-block">
-                <div className="signature-space">
-                  {classTeacher.signature ? (
-                    <img
-                      className="report-signature-image"
-                      src={getSchoolLogoUrl(classTeacher.signature)}
-                      alt="Class teacher signature"
-                      crossOrigin="anonymous"
-                    />
-                  ) : null}
-                </div>
-                <strong>Class Teacher's Signature</strong>
-                {classTeacher.teacher_name ? (
-                  <span className="signature-name">
-                    {classTeacher.teacher_name}
-                  </span>
-                ) : null}
-              </div>
-              <div className="signature-block">
-                <div className="signature-space">
-                  {principalSignature ? (
-                    <img
-                      className="report-signature-image"
-                      src={getSchoolLogoUrl(principalSignature)}
-                      alt="Principal signature"
-                      crossOrigin="anonymous"
-                    />
-                  ) : null}
-                </div>
-                <strong>Principal / Head Teacher's Signature</strong>
-              </div>
-            </div>
-            <p className="report-note">
-              This result is subject to the school's review and approval.
-            </p>
-            <style>{`
-              .result-report { box-sizing:border-box; width:190mm; min-height:277mm; margin:0 auto; padding:8mm; background:#fff; color:#111827; font-family:Arial,Helvetica,sans-serif; font-size:9px; page-break-after:always; break-after:page; }
-              .result-report:last-child { page-break-after:auto; break-after:auto; }
-              .report-school-header { display:flex; align-items:center; justify-content:center; gap:12px; text-align:center; padding-bottom:8px; }
-              .report-school-logo { width:68px; height:68px; object-fit:contain; }
-              .report-school-details { flex:1; }
-              .report-school-details h1 { margin:0 0 4px; color:${headingColor}; font-size:19px; font-weight:800; text-transform:uppercase; }
-              .report-school-details p { margin:2px 0; font-size:9px; }
-              .report-school-details .report-motto { font-style:italic; font-weight:600; }
-              .report-title-block { margin:8px 0 12px; padding:7px; text-align:center; background:${isModern ? "#eff6ff" : "#f3f4f6"}; }
-              .report-title-block h2 { margin:0; color:${headingColor}; font-size:14px; font-weight:800; letter-spacing:1px; }
-              .report-title-block p { margin:3px 0 0; font-size:8px; letter-spacing:1.5px; }
-              .report-student-meta { display:grid; grid-template-columns:1fr 1fr 1fr 76px; gap:7px 12px; margin:10px 0 12px; padding:8px; background:#f8fafc; font-size:9px; align-items:center; }
-              .report-student-photo-wrap { grid-column:4; grid-row:1 / span 2; display:flex; align-items:center; justify-content:center; }
-              .report-student-photo { width:64px; height:76px; object-fit:cover; display:block; }
-              .report-student-photo-placeholder { width:64px; height:76px; display:flex; align-items:center; justify-content:center; text-align:center; color:#9ca3af; background:#f3f4f6; font-size:7px; }
-              .report-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:8px; }
-              .report-table th,.report-table td { padding:6px 3px; text-align:center; vertical-align:middle; overflow-wrap:anywhere; }
-              .report-table th { background:${isModern ? "#dbeafe" : "#e5e7eb"}; color:${headingColor}; font-weight:800; }
-              .report-table td { border-bottom:1px solid #e5e7eb; }
-              .report-table .subject-name { text-align:left; font-weight:700; width:22%; }
-              .report-table .score-strong { font-weight:800; }
-              .report-summary-grid { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin-top:14px; }
-              .report-summary-grid div { padding:7px 4px; background:#f3f4f6; text-align:center; }
-              .report-summary-grid span { display:block; margin-bottom:4px; color:#6b7280; font-size:7px; }
-              .report-summary-grid strong { display:block; font-size:10px; }
-              .report-footer { display:flex; justify-content:space-between; gap:25px; margin-top:45px; page-break-inside:avoid; }
-              .signature-block { width:44%; text-align:center; font-size:9px; }
-              .signature-space { height:42px; margin-bottom:6px; border-bottom:1px solid #374151; display:flex; align-items:flex-end; justify-content:center; }
-              .report-signature-image { max-width:150px; max-height:40px; width:auto; height:auto; object-fit:contain; display:block; }
-              .signature-name { display:block; margin-top:2px; font-size:8px; }
-              .report-note { margin-top:16px; text-align:center; color:#6b7280; font-size:8px; }
-              @media screen { .result-report { box-shadow:0 2px 12px #00000014; } }
-              @media print { .result-report { width:190mm !important; min-height:277mm !important; margin:0 auto !important; padding:0 !important; box-shadow:none !important; } }
-            `}</style>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-function ReactSubjectCells({ result, assessments, grades }) {
-  const assessmentCells = assessments.map((assessment) => (
-    <td key={assessment.id}>
-      {formatScore(result?.assessment_scores?.[String(assessment.id)])}
-    </td>
-  ));
-  if (!result) {
-    return (
-      <>
-        {assessmentCells}
-        <td>—</td>
-        <td>—</td>
-        <td>—</td>
-      </>
-    );
-  }
-  const calculatedGrade = getGrade(result.total_score, grades);
-  const grade =
-    result.grade && result.grade !== "—" ? result.grade : calculatedGrade.grade;
-  const remark =
-    result.remark && result.remark !== "No grading range configured"
-      ? result.remark
-      : calculatedGrade.remark;
-  return (
-    <>
-      {assessmentCells}
-      <td className="font-semibold">{formatScore(result.total_score)}</td>
-      <td className="font-bold">{grade}</td>
-      <td className="remark-cell">{remark}</td>
-    </>
-  );
-}
-/*
-|--------------------------------------------------------------------------
-| ADMIN RESULTS PAGE
-|--------------------------------------------------------------------------
-*/
-export default function AdminResults() {
+
+const getError = (err, fallback) =>
+  err.response?.data?.message ||
+  err.response?.data?.error ||
+  err.message ||
+  fallback;
+
+export default function TeacherResults() {
   const [classes, setClasses] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [terms, setTerms] = useState([]);
-  const [grades, setGrades] = useState([]);
+  const [assignments, setAssignments] = useState([]);
   const [assessmentTypes, setAssessmentTypes] = useState([]);
-  const [schoolSettings, setSchoolSettings] = useState({});
-  const [downloading, setDownloading] = useState(false);
-  const [results, setResults] = useState([]);
-  const [classTeacher, setClassTeacher] = useState({});
-  const [principalSignature, setPrincipalSignature] = useState("");
+  const [currentSession, setCurrentSession] = useState(null);
+  const [currentTerm, setCurrentTerm] = useState(null);
   const [classId, setClassId] = useState("");
-  const [sessionId, setSessionId] = useState("");
-  const [termId, setTermId] = useState("");
-  const [search, setSearch] = useState("");
-  const [template, setTemplate] = useState("modern");
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [assignmentId, setAssignmentId] = useState("");
+  const [assessmentTypeId, setAssessmentTypeId] = useState("");
+  const [students, setStudents] = useState([]);
+  const [maxMarks, setMaxMarks] = useState(100);
+  const [classStudents, setClassStudents] = useState([]);
+  const [classSubjects, setClassSubjects] = useState([]);
+  const [comments, setComments] = useState({});
+  const [commentSaving, setCommentSaving] = useState({});
+  const [commentDrafts, setCommentDrafts] = useState({});
+  const [signature, setSignature] = useState("");
+  const [signatureFile, setSignatureFile] = useState(null);
+  const [signaturePreview, setSignaturePreview] = useState("");
+  const [uploadingSignature, setUploadingSignature] = useState(false);
+  const [submission, setSubmission] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [isClassTeacher, setIsClassTeacher] = useState(false);
   const [loadingOptions, setLoadingOptions] = useState(true);
-  const [loadingResults, setLoadingResults] = useState(false);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [loadingClass, setLoadingClass] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  /*
-  |--------------------------------------------------------------------------
-  | LOAD CLASSES, SESSIONS, TERMS AND GRADING SYSTEM
-  |--------------------------------------------------------------------------
-  */
+  const [success, setSuccess] = useState("");
+  const [search, setSearch] = useState("");
+
+  const selectedAssignment = useMemo(
+    () =>
+      assignments.find(
+        (item) => String(item.assignment_id) === String(assignmentId),
+      ),
+    [assignments, assignmentId],
+  );
+
+  const selectedAssessment = useMemo(
+    () =>
+      assessmentTypes.find(
+        (item) => String(item.id) === String(assessmentTypeId),
+      ),
+    [assessmentTypes, assessmentTypeId],
+  );
+
+  const selectedClass = useMemo(
+    () => classes.find((item) => String(item.id) === String(classId)),
+    [classes, classId],
+  );
+
+  const filteredStudents = useMemo(() => {
+    const value = search.trim().toLowerCase();
+    if (!value) return students;
+    return students.filter(
+      (student) =>
+        String(student.student_name || "")
+          .toLowerCase()
+          .includes(value) ||
+        String(student.admission_no || "")
+          .toLowerCase()
+          .includes(value),
+    );
+  }, [students, search]);
+
+  const enteredCount = useMemo(
+    () =>
+      students.filter(
+        (student) =>
+          student.score !== "" &&
+          student.score !== null &&
+          student.score !== undefined,
+      ).length,
+    [students],
+  );
+
+  const resultsLocked = ["submitted", "approved"].includes(
+    String(submission?.status || "").toLowerCase(),
+  );
+
+  const submissionStatus = String(submission?.status || "draft").toLowerCase();
+
   const loadOptions = useCallback(async () => {
     try {
       setLoadingOptions(true);
       setError("");
-      const response = await api.get("/admin_results.php", {
-        params: { action: "options" },
-      });
-      const data = response.data;
-      if (!data.success) {
-        throw new Error(data.message || "Unable to load result options.");
-      }
-      const classList = data.classes || [];
-      const sessionList = data.sessions || [];
-      const termList = data.terms || [];
-      const gradeList = data.grades || [];
-      const assessmentList = data.assessment_types || [];
-      setClasses(classList);
-      setSessions(sessionList);
-      setTerms(termList);
-      setGrades(gradeList);
-      setAssessmentTypes(assessmentList);
-      try {
-        const settingsResponse = await api.get("/admin_settings.php");
-        if (settingsResponse.data?.success) {
-          setSchoolSettings(settingsResponse.data.settings || {});
-        }
-      } catch (settingsError) {
-        console.error("Unable to load school settings:", settingsError);
-      }
-      const activeSession =
-        sessionList.find((item) => Number(item.is_active) === 1) ||
-        sessionList[0];
-      if (activeSession) {
-        setSessionId(String(activeSession.id));
-        const sessionTerms = termList.filter(
-          (item) => Number(item.session_id) === Number(activeSession.id),
+      setSuccess("");
+      const response = await api.get("/teacher_results.php?action=options");
+      if (!response.data?.success) {
+        throw new Error(
+          response.data?.message || "Unable to load result options.",
         );
-        const activeTerm =
-          sessionTerms.find((item) => Number(item.is_active) === 1) ||
-          sessionTerms.find(
-            (item) => String(item.status || "").toLowerCase() === "open",
-          ) ||
-          sessionTerms[0];
-        setTermId(activeTerm ? String(activeTerm.id) : "");
-      } else {
-        setSessionId("");
-        setTermId("");
       }
-      if (gradeList.length === 0) {
-        setError(
-          "No grading ranges were returned by the school grading system. Please check the Grading System settings.",
+      const data = response.data;
+      const classList = data.classes || [];
+      const assessmentList = data.assessments || [];
+
+      const rawAssignments = data.assignments || [];
+      const uniqueAssignmentsMap = new Map();
+      rawAssignments.forEach((item) => {
+        const key = `${item.class_id}-${item.subject_id}`;
+        if (!uniqueAssignmentsMap.has(key)) {
+          uniqueAssignmentsMap.set(key, item);
+        }
+      });
+      const assignmentList = Array.from(uniqueAssignmentsMap.values());
+
+      setClasses(classList);
+      setAssignments(assignmentList);
+      setAssessmentTypes(assessmentList);
+      setCurrentSession(data.academic_session || null);
+      setCurrentTerm(data.academic_term || null);
+
+      const firstClass = classList.length ? String(classList[0].id) : "";
+      const firstAssignment = assignmentList.length
+        ? String(assignmentList[0].assignment_id)
+        : "";
+
+      setClassId(firstClass);
+      setAssignmentId(firstAssignment);
+      setAssessmentTypeId(
+        assessmentList.length ? String(assessmentList[0].id) : "",
+      );
+
+      if (!data.academic_session || !data.academic_term) {
+        throw new Error(
+          "There is no current academic session or term. Please contact the administrator.",
         );
       }
     } catch (err) {
-      console.error("Result options error:", err);
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          "Unable to load result options.",
-      );
+      console.error("Teacher result options error:", err);
+      setClasses([]);
+      setAssignments([]);
+      setAssessmentTypes([]);
+      setCurrentSession(null);
+      setCurrentTerm(null);
+      setClassId("");
+      setAssignmentId("");
+      setAssessmentTypeId("");
+      setError(getError(err, "Unable to load result options."));
     } finally {
       setLoadingOptions(false);
     }
   }, []);
-  /*
-  |--------------------------------------------------------------------------
-  | LOAD RESULT RECORDS
-  |--------------------------------------------------------------------------
-  */
-  const loadResults = useCallback(async () => {
-    if (!classId || !sessionId || !termId) {
-      setResults([]);
-      return;
-    }
-    try {
-      setLoadingResults(true);
-      setError("");
-      const response = await api.get("/admin_results.php", {
-        params: {
-          class_id: classId,
-          session_id: sessionId,
-          term_id: termId,
-          search,
-        },
-      });
-      if (!response.data.success) {
-        throw new Error(response.data.message || "Unable to load results.");
-      }
-      setResults(response.data.results || []);
-      setClassTeacher(response.data.class_teacher || {});
-      setPrincipalSignature(response.data.principal_signature || "");
-      // Always use the grading system returned by the backend.
-      if (Array.isArray(response.data.grades)) {
-        setGrades(response.data.grades);
-      }
-      if (Array.isArray(response.data.assessment_types)) {
-        setAssessmentTypes(response.data.assessment_types);
-      }
-    } catch (err) {
-      console.error("Load results error:", err);
-      setResults([]);
-      setError(
-        err.response?.data?.message || err.message || "Unable to load results.",
-      );
-    } finally {
-      setLoadingResults(false);
-    }
-  }, [classId, sessionId, termId, search]);
+
   useEffect(() => {
     loadOptions();
   }, [loadOptions]);
-  useEffect(() => {
-    loadResults();
-  }, [loadResults]);
-  /*
-  |--------------------------------------------------------------------------
-  | SELECTED FILTERS
-  |--------------------------------------------------------------------------
-  */
-  const filteredTerms = useMemo(
-    () => terms.filter((item) => Number(item.session_id) === Number(sessionId)),
-    [terms, sessionId],
-  );
-  const selectedClass = classes.find(
-    (item) => Number(item.id) === Number(classId),
-  );
-  const selectedSession = sessions.find(
-    (item) => Number(item.id) === Number(sessionId),
-  );
-  const selectedTerm = terms.find((item) => Number(item.id) === Number(termId));
-  /*
-  |--------------------------------------------------------------------------
-  | GET SUBJECTS
-  |--------------------------------------------------------------------------
-  */
-  const subjects = useMemo(() => {
-    const map = new Map();
-    results.forEach((result) => {
-      if (result.subject_id) {
-        map.set(String(result.subject_id), {
-          id: String(result.subject_id),
-          name: result.subject_name,
-        });
-      }
-    });
-    return Array.from(map.values()).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
-  }, [results]);
-  /*
-  |--------------------------------------------------------------------------
-  | GROUP RESULTS BY STUDENT
-  |--------------------------------------------------------------------------
-  */
-  const students = useMemo(() => {
-    const studentMap = new Map();
-    results.forEach((result) => {
-      const studentId = String(result.student_id);
-      if (!studentMap.has(studentId)) {
-        studentMap.set(studentId, {
-          student_id: studentId,
-          student_name: result.student_name,
-          admission_no: result.admission_no,
-          passport_photo: result.passport_photo || "",
-          subjectResults: {},
-        });
-      }
-      const student = studentMap.get(studentId);
-      student.subjectResults[String(result.subject_id)] = result;
-    });
-    const studentList = Array.from(studentMap.values()).map((student) => {
-      const availableResults = Object.values(student.subjectResults);
-      const total = availableResults.reduce(
-        (sum, item) => sum + Number(item.total_score || 0),
-        0,
-      );
-      const average =
-        availableResults.length > 0 ? total / availableResults.length : 0;
-      // Overall grade comes from the same school grading system.
-      const overallGrade = getGrade(average, grades);
-      return {
-        ...student,
-        total: Number(total.toFixed(2)),
-        average: Number(average.toFixed(2)),
-        grade: overallGrade.grade,
-        remark: overallGrade.remark,
-      };
-    });
-    // Rank students by average.
-    studentList.sort((a, b) => {
-      if (b.average !== a.average) {
-        return b.average - a.average;
-      }
-      return a.student_name.localeCompare(b.student_name);
-    });
-    // Equal averages receive the same position.
-    let previousAverage = null;
-    let previousPosition = 0;
-    studentList.forEach((student, index) => {
-      if (previousAverage !== null && student.average === previousAverage) {
-        student.position = previousPosition;
-      } else {
-        student.position = index + 1;
-        previousPosition = index + 1;
-      }
-      previousAverage = student.average;
-    });
-    return studentList;
-  }, [results, grades]);
-  /*
-  |--------------------------------------------------------------------------
-  | SUMMARY
-  |--------------------------------------------------------------------------
-  */
-  const summary = useMemo(() => {
-    const totalStudents = students.length;
-    const classAverage =
-      totalStudents > 0
-        ? students.reduce((sum, student) => sum + student.average, 0) /
-          totalStudents
-        : 0;
-    return {
-      students: totalStudents,
-      subjects: subjects.length,
-      average: classAverage,
-      passed: students.filter((student) => student.average >= 40).length,
-      below: students.filter((student) => student.average < 40).length,
-    };
-  }, [students, subjects]);
-  /*
-  |--------------------------------------------------------------------------
-  | SESSION CHANGE
-  |--------------------------------------------------------------------------
-  */
-  const handleSessionChange = (value) => {
-    setSessionId(value);
-    const sessionTerms = terms.filter(
-      (item) => Number(item.session_id) === Number(value),
-    );
-    const activeTerm =
-      sessionTerms.find((item) => Number(item.is_active) === 1) ||
-      sessionTerms.find(
-        (item) => String(item.status || "").toLowerCase() === "open",
-      ) ||
-      sessionTerms[0];
-    setTermId(activeTerm ? String(activeTerm.id) : "");
-  };
-  /*
-  |--------------------------------------------------------------------------
-  | PRINT
-  |--------------------------------------------------------------------------
-  */
-  const handlePrint = () => window.print();
-  const downloadPdf = async (elementId, fileName) => {
-    const exportArea = document.getElementById("result-print-area");
-    if (!exportArea) {
-      setError(
-        "The result sheet is not ready for download. Please refresh and try again.",
-      );
+
+  const loadClassData = useCallback(async () => {
+    if (!classId || !currentSession || !currentTerm) {
+      setClassStudents([]);
+      setClassSubjects([]);
+      setComments({});
+      setCommentDrafts({});
+      setSignature("");
+      setSignaturePreview("");
+      setSubmission(null);
+      setIsClassTeacher(false);
       return;
     }
-
-    // Always select reports from the dedicated export area. The preview modal
-    // may contain another copy of the same report IDs.
-    const reportElements =
-      elementId === "result-print-area"
-        ? Array.from(exportArea.querySelectorAll(".result-report"))
-        : Array.from(exportArea.querySelectorAll(".result-report")).filter(
-            (report) => report.id === elementId,
-          );
-
-    if (!reportElements.length) {
-      setError(
-        "No result sheet was found to download. Please refresh and try again.",
-      );
-      return;
-    }
-
-    const previousStyle = exportArea.getAttribute("style");
 
     try {
-      setDownloading(true);
+      setLoadingClass(true);
       setError("");
-
-      // Bring the real report into the visible browser area before capturing.
-      // Capturing an element positioned far outside the screen can produce
-      // a completely white PDF even when the report exists in the DOM.
-      Object.assign(exportArea.style, {
-        position: "fixed",
-        left: "0",
-        top: "0",
-        right: "auto",
-        bottom: "auto",
-        width: "190mm",
-        height: "auto",
-        minHeight: "0",
-        margin: "0",
-        padding: "0",
-        display: "block",
-        visibility: "visible",
-        opacity: "1",
-        overflow: "visible",
-        transform: "none",
-        zIndex: "2147483647",
-        pointerEvents: "none",
-        background: "#ffffff",
+      const params = new URLSearchParams({
+        action: "class_skeleton",
+        class_id: classId,
       });
-
-      await new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      const response = await api.get(
+        `/teacher_results.php?${params.toString()}`,
       );
-      if (document.fonts?.ready) await document.fonts.ready;
-
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-        compress: true,
-      });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 5;
-      const availableWidth = pageWidth - margin * 2;
-      const availableHeight = pageHeight - margin * 2;
-
-      for (let index = 0; index < reportElements.length; index += 1) {
-        const report = reportElements[index];
-
-        // Wait for every report image (passport, school logo and signatures)
-        // before html2canvas captures the page.
-        const images = Array.from(report.querySelectorAll("img"));
-        await Promise.all(
-          images.map(async (img) => {
-            if (img.complete && img.naturalWidth > 0) {
-              if (typeof img.decode === "function") {
-                try {
-                  await img.decode();
-                } catch (_) {}
-              }
-              return;
-            }
-
-            await new Promise((resolve) => {
-              const finish = () => resolve();
-              img.addEventListener("load", finish, { once: true });
-              img.addEventListener("error", finish, { once: true });
-              window.setTimeout(finish, 10000);
-            });
-
-            if (
-              img.complete &&
-              img.naturalWidth > 0 &&
-              typeof img.decode === "function"
-            ) {
-              try {
-                await img.decode();
-              } catch (_) {}
-            }
-          }),
-        );
-
-        const canvas = await html2canvas(report, {
-          scale: 2,
-          useCORS: true,
-          allowTaint: false,
-          backgroundColor: "#ffffff",
-          logging: false,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: Math.max(
-            document.documentElement.clientWidth,
-            report.scrollWidth,
-          ),
-          windowHeight: Math.max(
-            document.documentElement.clientHeight,
-            report.scrollHeight,
-          ),
-        });
-
-        if (!canvas.width || !canvas.height) {
-          throw new Error("The result sheet could not be rendered.");
-        }
-
-        // Guard against silently saving another completely white page.
-        const context = canvas.getContext("2d");
-        const pixels = context.getImageData(
-          0,
-          0,
-          canvas.width,
-          canvas.height,
-        ).data;
-        let hasVisibleContent = false;
-        const sampleStep = Math.max(
-          4,
-          Math.floor((canvas.width * canvas.height) / 12000) * 4,
-        );
-        for (let pixel = 0; pixel < pixels.length; pixel += sampleStep) {
-          if (
-            pixels[pixel] < 245 ||
-            pixels[pixel + 1] < 245 ||
-            pixels[pixel + 2] < 245
-          ) {
-            hasVisibleContent = true;
-            break;
-          }
-        }
-        if (!hasVisibleContent) {
-          throw new Error(
-            "The report preview rendered as a blank page. Please check the result preview before downloading.",
-          );
-        }
-
-        const scale = Math.min(
-          availableWidth / canvas.width,
-          availableHeight / canvas.height,
-        );
-        const imageWidth = canvas.width * scale;
-        const imageHeight = canvas.height * scale;
-        const x = (pageWidth - imageWidth) / 2;
-        const y = margin;
-        if (index > 0) pdf.addPage("a4", "portrait");
-        pdf.addImage(
-          canvas.toDataURL("image/jpeg", 0.96),
-          "JPEG",
-          x,
-          y,
-          imageWidth,
-          imageHeight,
-          undefined,
-          "FAST",
+      if (!response.data?.success) {
+        throw new Error(
+          response.data?.message || "Unable to load class results.",
         );
       }
+      const data = response.data;
+      setClassStudents(data.students || []);
+      setClassSubjects(data.subjects || []);
+      setIsClassTeacher(Boolean(data.is_class_teacher));
 
-      pdf.save(fileName);
-    } catch (downloadError) {
-      console.error("PDF download error:", downloadError);
-      setError(
-        downloadError?.message ||
-          "Unable to create the PDF. Please refresh the page and try again.",
-      );
+      const commentMap = {};
+      (data.comments || []).forEach((item) => {
+        commentMap[String(item.student_id)] = item.comment || "";
+      });
+      setComments(commentMap);
+      setCommentDrafts(commentMap);
+      setSignature(data.teacher_signature || "");
+      setSignaturePreview(getImageUrl(data.teacher_signature));
+      setSubmission(data.submission || null);
+    } catch (err) {
+      console.error("Class result loading error:", err);
+      setClassStudents([]);
+      setClassSubjects([]);
+      setComments({});
+      setCommentDrafts({});
+      setSignature("");
+      setSignaturePreview("");
+      setSubmission(null);
+      setIsClassTeacher(false);
+      setError(getError(err, "Unable to load class result information."));
     } finally {
-      if (previousStyle === null) {
-        exportArea.removeAttribute("style");
-      } else {
-        exportArea.setAttribute("style", previousStyle);
+      setLoadingClass(false);
+    }
+  }, [classId, currentSession, currentTerm]);
+
+  useEffect(() => {
+    loadClassData();
+  }, [loadClassData]);
+
+  const loadStudents = useCallback(async () => {
+    if (
+      !selectedAssignment ||
+      !currentSession ||
+      !currentTerm ||
+      !assessmentTypeId
+    ) {
+      setStudents([]);
+      return;
+    }
+
+    try {
+      setLoadingStudents(true);
+      setError("");
+      const params = new URLSearchParams({
+        action: "students",
+        class_id: selectedAssignment.class_id,
+        subject_id: selectedAssignment.subject_id,
+        assessment_type_id: assessmentTypeId,
+      });
+      const response = await api.get(
+        `/teacher_results.php?${params.toString()}`,
+      );
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "Unable to load students.");
       }
-      setDownloading(false);
+      const studentList = (response.data.students || []).map((student) => ({
+        ...student,
+        score:
+          student.score === null || student.score === undefined
+            ? ""
+            : String(student.score),
+      }));
+      setStudents(studentList);
+      setMaxMarks(
+        Number(
+          response.data.assessment?.max_marks ||
+            selectedAssessment?.max_marks ||
+            100,
+        ),
+      );
+    } catch (err) {
+      console.error("Teacher result students error:", err);
+      setStudents([]);
+      setError(getError(err, "Unable to load students."));
+    } finally {
+      setLoadingStudents(false);
+    }
+  }, [
+    selectedAssignment,
+    currentSession,
+    currentTerm,
+    assessmentTypeId,
+    selectedAssessment,
+  ]);
+
+  useEffect(() => {
+    loadStudents();
+  }, [loadStudents]);
+
+  const handleClassChange = (value) => {
+    setClassId(value);
+    setStudents([]);
+    setSuccess("");
+    setError("");
+    setSearch("");
+    const matchingAssignment = assignments.find(
+      (item) => String(item.class_id) === String(value),
+    );
+    setAssignmentId(
+      matchingAssignment ? String(matchingAssignment.assignment_id) : "",
+    );
+  };
+
+  const handleAssignmentChange = (value) => {
+    setAssignmentId(value);
+    setStudents([]);
+    setSearch("");
+    setSuccess("");
+    setError("");
+    const assignment = assignments.find(
+      (item) => String(item.assignment_id) === String(value),
+    );
+    if (assignment) {
+      setClassId(String(assignment.class_id));
     }
   };
 
-  const makeFilePart = (value) =>
-    String(value || "result")
-      .trim()
-      .replace(/[^a-z0-9]+/gi, "-")
-      .replace(/^-|-$/g, "")
-      .toLowerCase();
-  const handleDownloadAll = () => {
-    if (!students.length) return;
-    downloadPdf(
-      "result-print-area",
-      `${makeFilePart(selectedClass?.name)}-${makeFilePart(selectedSession?.session_name)}-${makeFilePart(selectedTerm?.term_name)}-all-results.pdf`,
+  const updateScore = (studentId, value) => {
+    setStudents((previous) =>
+      previous.map((student) =>
+        Number(student.student_id) === Number(studentId)
+          ? { ...student, score: value }
+          : student,
+      ),
     );
   };
-  const handleDownloadStudent = (student) => {
-    downloadPdf(
-      `student-result-${student.student_id}`,
-      `${makeFilePart(student.student_name)}-${makeFilePart(selectedTerm?.term_name)}-result.pdf`,
+
+  const markAll = (value) => {
+    setStudents((previous) =>
+      previous.map((student) => ({
+        ...student,
+        score: value,
+      })),
     );
   };
-  /*
-  |--------------------------------------------------------------------------
-  | LOADING SCREEN
-  |--------------------------------------------------------------------------
-  */
-  if (loadingOptions) {
-    return (
-      <AppLayout>
-        <div className="p-6 text-gray-500">Loading result sheet...</div>
-      </AppLayout>
+
+  const saveResults = async () => {
+    if (!selectedAssignment || !assessmentTypeId) {
+      setError("Please select a class, subject and assessment.");
+      return;
+    }
+    if (resultsLocked) {
+      setError("These results have already been submitted or approved.");
+      return;
+    }
+    if (!students.length) {
+      setError("There are no students to save.");
+      return;
+    }
+    const invalidScore = students.find((student) => {
+      if (student.score === "") return false;
+      const score = Number(student.score);
+      return !Number.isFinite(score) || score < 0 || score > maxMarks;
+    });
+    if (invalidScore) {
+      setError(
+        `Enter a valid score between 0 and ${maxMarks} for every student.`,
+      );
+      return;
+    }
+    if (!students.some((student) => student.score !== "")) {
+      setError("Enter at least one student's score before saving.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setSuccess("");
+      const payload = {
+        class_id: Number(selectedAssignment.class_id),
+        subject_id: Number(selectedAssignment.subject_id),
+        assessment_type_id: Number(assessmentTypeId),
+        records: students.map((student) => ({
+          student_id: Number(student.student_id),
+          score: student.score,
+        })),
+      };
+      const response = await api.post(
+        "/teacher_results.php?action=save",
+        payload,
+      );
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "Unable to save results.");
+      }
+      setSuccess(
+        `${response.data.message} ${response.data.saved_count} score(s) saved.`,
+      );
+      await loadStudents();
+      await loadClassData(); // Refresh the skeleton scores
+    } catch (err) {
+      console.error("Save teacher results error:", err);
+      setError(getError(err, "Unable to save results."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateCommentDraft = (studentId, value) => {
+    setCommentDrafts((previous) => ({
+      ...previous,
+      [String(studentId)]: value,
+    }));
+  };
+
+  const saveComment = async (studentId) => {
+    if (!classId || !isClassTeacher) {
+      setError("Only the class teacher can write student comments.");
+      return;
+    }
+    if (resultsLocked) {
+      setError("These results have already been submitted or approved.");
+      return;
+    }
+
+    try {
+      setCommentSaving((previous) => ({
+        ...previous,
+        [String(studentId)]: true,
+      }));
+      setError("");
+      setSuccess("");
+      const response = await api.post(
+        "/teacher_results.php?action=save_comment",
+        {
+          class_id: Number(classId),
+          student_id: Number(studentId),
+          comment: commentDrafts[String(studentId)] || "",
+        },
+      );
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || "Unable to save comment.");
+      }
+      setComments((previous) => ({
+        ...previous,
+        [String(studentId)]: commentDrafts[String(studentId)] || "",
+      }));
+      setSuccess("Student comment saved successfully.");
+    } catch (err) {
+      setError(getError(err, "Unable to save student comment."));
+    } finally {
+      setCommentSaving((previous) => ({
+        ...previous,
+        [String(studentId)]: false,
+      }));
+    }
+  };
+
+  const handleSignatureChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
+    if (!allowedTypes.includes(file.type)) {
+      setError("Signature must be PNG, JPG, JPEG or WEBP.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Signature image must not exceed 5 MB.");
+      event.target.value = "";
+      return;
+    }
+    setSignatureFile(file);
+    setSignaturePreview(URL.createObjectURL(file));
+    setError("");
+    setSuccess("");
+  };
+
+  const uploadSignature = async () => {
+    if (!signatureFile) {
+      setError("Please select your signature image.");
+      return;
+    }
+    if (!isClassTeacher) {
+      setError("Only the class teacher can upload the class signature.");
+      return;
+    }
+    if (resultsLocked) {
+      setError("These results have already been submitted or approved.");
+      return;
+    }
+
+    try {
+      setUploadingSignature(true);
+      setError("");
+      setSuccess("");
+      const formData = new FormData();
+      formData.append("signature", signatureFile);
+      formData.append("class_id", classId);
+      const response = await api.post(
+        "/teacher_results.php?action=upload_signature",
+        formData,
+      );
+      if (!response.data?.success) {
+        throw new Error(
+          response.data?.message || "Unable to upload signature.",
+        );
+      }
+      setSignature(response.data.signature || "");
+      setSignaturePreview(getImageUrl(response.data.signature));
+      setSignatureFile(null);
+      setSuccess(response.data.message || "Signature uploaded successfully.");
+      await loadClassData();
+    } catch (err) {
+      console.error("Signature upload error:", err);
+      setError(getError(err, "Unable to upload signature."));
+    } finally {
+      setUploadingSignature(false);
+    }
+  };
+
+  const submitClassResults = async () => {
+    if (!classId) {
+      setError("Please select a class.");
+      return;
+    }
+    if (!isClassTeacher) {
+      setError("Only the assigned class teacher can submit class results.");
+      return;
+    }
+    if (!signature) {
+      setError("Upload your class teacher signature before submitting.");
+      return;
+    }
+    if (resultsLocked) {
+      setError("These results have already been submitted or approved.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Are you sure you want to submit this class result to the administrator? You will not be able to edit scores or comments after submission.",
     );
-  }
-  /*
-  |--------------------------------------------------------------------------
-  | PAGE
-  |--------------------------------------------------------------------------
-  */
+    if (!confirmed) return;
+
+    try {
+      setSubmitting(true);
+      setError("");
+      setSuccess("");
+      const response = await api.post("/teacher_results.php?action=submit", {
+        class_id: Number(classId),
+      });
+      if (!response.data?.success) {
+        throw new Error(
+          response.data?.message || "Unable to submit class results.",
+        );
+      }
+      setSubmission(response.data.submission || { status: "submitted" });
+      setSuccess(
+        response.data.message ||
+          "Class results submitted successfully for admin approval.",
+      );
+      await loadClassData();
+    } catch (err) {
+      console.error("Class result submission error:", err);
+      setError(getError(err, "Unable to submit class results."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const statusLabel = {
+    draft: "Draft - Not Submitted",
+    submitted: "Submitted - Awaiting Admin Approval",
+    approved: "Approved",
+    rejected: "Rejected - Changes Required",
+  };
+
+  const statusColor = {
+    draft: "bg-gray-100 text-gray-700",
+    submitted: "bg-amber-100 text-amber-800",
+    approved: "bg-green-100 text-green-800",
+    rejected: "bg-red-100 text-red-800",
+  };
+
   return (
-    <AppLayout>
-      <div className="admin-results-page space-y-6 p-4 md:p-6">
-        <style>{`
-          @media print {
-            @page {
-              size: A4 portrait;
-              margin: 5mm;
-            }
-            body * {
-              visibility: hidden !important;
-            }
-            #result-print-area,
-            #result-print-area * {
-              visibility: visible !important;
-            }
-            #result-print-area {
-              position: absolute !important;
-              left: 0 !important;
-              top: 0 !important;
-              width: 100% !important;
-              background: white !important;
-              padding: 0 !important;
-              margin: 0 !important;
-            }
-            .no-print {
-              display: none !important;
-            }
-            .result-report {
-              width: 190mm !important;
-              min-height: 277mm !important;
-              margin: 0 auto !important;
-              box-shadow: none !important;
-            }
-            .report-table-wrap {
-              overflow: visible !important;
-            }
-            .report-table, .report-table tr {
-              page-break-inside: avoid;
-            }
-          }
-        `}</style>
-        {/* PAGE HEADER */}
-        <div className="no-print flex flex-col justify-between gap-3 md:flex-row md:items-center">
+    <AppLayout title="Enter Results">
+      <div className="space-y-6 p-4 md:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-800">Result Sheets</h1>
+            <h1 className="text-2xl font-bold text-gray-800">Enter Results</h1>
             <p className="mt-1 text-sm text-gray-500">
-              View, preview and print class academic results.
+              Enter assessment scores, manage class comments and submit
+              completed class results for approval.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setPreviewOpen(true)}
-              disabled={!students.length}
-              className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Preview Result Sheet
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadAll}
-              disabled={!students.length || downloading}
-              className="rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {downloading ? "Preparing PDF..." : "Download All Results"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={loadOptions}
+            disabled={loadingOptions}
+            className="rounded-xl bg-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+          >
+            {loadingOptions ? "Refreshing..." : "Refresh"}
+          </button>
         </div>
-        {/* ERROR */}
+
         {error && (
-          <div className="no-print rounded-xl bg-red-50 p-4 text-sm text-red-700">
+          <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
             {error}
           </div>
         )}
-        {/* GRADING SYSTEM INFORMATION */}
-        <div className="no-print rounded-2xl bg-white p-4 shadow-sm">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="font-semibold text-gray-800">
-                School Grading System
-              </p>
-              <p className="mt-1 text-sm text-gray-500">
-                Grades and remarks are retrieved automatically from the school's
-                grading settings.
-              </p>
-            </div>
-            <div className="text-sm font-semibold text-gray-700">
-              {grades.length} grading range(s) loaded
-            </div>
+        {success && (
+          <div className="rounded-xl bg-green-50 p-4 text-sm text-green-700">
+            {success}
           </div>
-        </div>
-        {/* FILTERS */}
-        <div className="no-print grid grid-cols-1 gap-4 rounded-2xl bg-white p-5 shadow-sm md:grid-cols-2 xl:grid-cols-4">
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-gray-600">
-              Class
-            </label>
-            <select
-              value={classId}
-              onChange={(e) => setClassId(e.target.value)}
-              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Select class</option>
-              {classes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+        )}
+
+        {loadingOptions ? (
+          <div className="rounded-2xl bg-white p-8 text-center text-gray-500 shadow-sm">
+            Loading result options...
           </div>
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-gray-600">
-              Academic Session
-            </label>
-            <select
-              value={sessionId}
-              onChange={(e) => handleSessionChange(e.target.value)}
-              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Select session</option>
-              {sessions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.session_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-gray-600">
-              Term
-            </label>
-            <select
-              value={termId}
-              onChange={(e) => setTermId(e.target.value)}
-              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Select term</option>
-              {filteredTerms.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.term_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-2 block text-sm font-semibold text-gray-600">
-              Search Student
-            </label>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name or admission number"
-              className="w-full rounded-xl bg-gray-100 px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-        </div>
-        {/* SUMMARY CARDS */}
-        <div className="no-print grid grid-cols-2 gap-3 md:grid-cols-5">
-          {[
-            { label: "Students", value: summary.students },
-            { label: "Subjects", value: summary.subjects },
-            {
-              label: "Class Average",
-              value: formatScore(summary.average),
-            },
-            { label: "Passed (40+)", value: summary.passed },
-            { label: "Below 40", value: summary.below },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-2xl bg-white p-4 shadow-sm"
-            >
-              <p className="text-sm text-gray-500">{item.label}</p>
-              <p className="mt-2 text-2xl font-bold text-gray-800">
-                {item.value}
-              </p>
-            </div>
-          ))}
-        </div>
-        {/* TEMPLATE SELECTOR */}
-        <div className="no-print flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 className="font-bold text-gray-800">Result Sheet Design</h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Select a layout before opening the preview.
+        ) : !currentSession || !currentTerm ? (
+          <div className="rounded-2xl bg-amber-50 p-6 text-amber-800">
+            <h2 className="font-semibold">
+              Academic Session or Term Not Available
+            </h2>
+            <p className="mt-1 text-sm">
+              There is currently no active academic session or open term. Please
+              contact the administrator.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {templates.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => setTemplate(item.value)}
-                className={`rounded-xl px-4 py-3 text-sm font-semibold ${
-                  template === item.value
-                    ? "bg-blue-600 text-white"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+        ) : classes.length === 0 ? (
+          <div className="rounded-2xl bg-amber-50 p-6 text-amber-800">
+            <h2 className="font-semibold">No assigned classes</h2>
+            <p className="mt-1 text-sm">
+              Your account has no subject or class-teacher assignments. Contact
+              the administrator.
+            </p>
           </div>
-        </div>
-        {/* RESULT RECORDS */}
-        <div className="no-print rounded-2xl bg-white p-5 shadow-sm">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-bold text-gray-800">Result Records</h2>
-              <p className="mt-1 text-sm text-gray-500">
-                {loadingResults
-                  ? "Loading results..."
-                  : `${results.length} subject result records loaded`}
-              </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-sm text-gray-500">Selected Class</p>
+                <p className="mt-2 font-semibold text-gray-800">
+                  {selectedClass?.name || "Not selected"}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-sm text-gray-500">Academic Session</p>
+                <p className="mt-2 font-semibold text-gray-800">
+                  {currentSession.session_name}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-sm text-gray-500">Current Term</p>
+                <p className="mt-2 font-semibold text-gray-800">
+                  {currentTerm.term_name}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white p-4 shadow-sm">
+                <p className="text-sm text-gray-500">Students in Class</p>
+                <p className="mt-2 text-2xl font-bold text-blue-600">
+                  {classStudents.length}
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={loadResults}
-              disabled={loadingResults}
-              className="rounded-xl bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 disabled:opacity-50"
-            >
-              {loadingResults ? "Refreshing..." : "Refresh"}
-            </button>
-          </div>
-          {!classId || !sessionId || !termId ? (
-            <p className="py-10 text-center text-gray-500">
-              Select a class, session and term to view results.
-            </p>
-          ) : loadingResults ? (
-            <p className="py-10 text-center text-gray-500">
-              Loading student results...
-            </p>
-          ) : students.length === 0 ? (
-            <p className="py-10 text-center text-gray-500">
-              No result records found for this selection.
-            </p>
-          ) : (
-            <div className="mt-5 overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-gray-100 text-gray-600">
-                  <tr>
-                    <th className="p-3">Position</th>
-                    <th className="p-3">Student</th>
-                    <th className="p-3">Admission No.</th>
-                    <th className="p-3">Subjects</th>
-                    <th className="p-3">Total</th>
-                    <th className="p-3">Average</th>
-                    <th className="p-3">Grade</th>
-                    <th className="p-3">Remark</th>
-                    <th className="p-3">Download</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {students.map((student) => (
-                    <tr
-                      key={student.student_id}
-                      className="odd:bg-white even:bg-gray-50"
-                    >
-                      <td className="p-3 font-semibold">
-                        {getPositionLabel(student.position)}
-                      </td>
-                      <td className="p-3 font-medium text-gray-800">
-                        {student.student_name}
-                      </td>
-                      <td className="p-3">{student.admission_no || "—"}</td>
-                      <td className="p-3">
-                        {Object.keys(student.subjectResults).length}
-                      </td>
-                      <td className="p-3 font-semibold">
-                        {formatScore(student.total)}
-                      </td>
-                      <td className="p-3">{formatScore(student.average)}</td>
-                      <td className="p-3 font-bold">{student.grade}</td>
-                      <td className="p-3">{student.remark}</td>
-                      <td className="p-3">
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadStudent(student)}
-                          disabled={downloading}
-                          className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
-                        >
-                          Download PDF
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-        {/* PRINT AREA */}
-        <div
-          id="result-print-area"
-          style={{
-            position: "absolute",
-            left: "-10000px",
-            top: 0,
-            width: "190mm",
-            background: "#fff",
-            pointerEvents: "none",
-          }}
-        >
-          <ResultReport
-            students={students}
-            subjects={subjects}
-            assessmentTypes={assessmentTypes}
-            selectedClass={selectedClass}
-            selectedSession={selectedSession}
-            selectedTerm={selectedTerm}
-            template={template}
-            grades={grades}
-            schoolSettings={schoolSettings}
-            classTeacher={classTeacher}
-            principalSignature={principalSignature}
-          />
-        </div>
-        {/* PREVIEW MODAL */}
-        {previewOpen && (
-          <div className="no-print fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3 md:p-6">
-            <div className="flex max-h-[95vh] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-gray-100 shadow-2xl">
-              <div className="flex flex-col gap-3 bg-white p-4 md:flex-row md:items-center md:justify-between">
+
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <h2 className="mb-4 text-lg font-semibold text-gray-800">
+                Class Result Management
+              </h2>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
-                  <h2 className="text-lg font-bold text-gray-800">
-                    Result Sheet Preview
-                  </h2>
-                  <p className="text-sm text-gray-500">
-                    {
-                      templates.find((item) => item.value === template)
-                        ?.description
-                    }
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Select Class
+                  </label>
                   <select
-                    value={template}
-                    onChange={(e) => setTemplate(e.target.value)}
-                    className="rounded-xl bg-gray-100 px-3 py-2 text-sm outline-none"
+                    value={classId}
+                    onChange={(e) => handleClassChange(e.target.value)}
+                    className="w-full rounded-xl bg-gray-50 px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {templates.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label} Template
+                    <option value="">Select class</option>
+                    {classes.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                        {Number(item.is_class_teacher) === 1
+                          ? " (Class Teacher)"
+                          : ""}
                       </option>
                     ))}
                   </select>
-                  <button
-                    type="button"
-                    onClick={handleDownloadAll}
-                    disabled={downloading || !students.length}
-                    className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    {downloading ? "Preparing PDF..." : "Download All PDF"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePrint}
-                    className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    Print Result
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewOpen(false)}
-                    className="rounded-xl bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-300"
-                  >
-                    Close Preview
-                  </button>
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Academic Session
+                  </label>
+                  <div className="rounded-xl bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800">
+                    {currentSession.session_name}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Academic Term
+                  </label>
+                  <div className="rounded-xl bg-blue-50 px-3 py-3 text-sm font-semibold text-blue-800">
+                    {currentTerm.term_name}
+                  </div>
                 </div>
               </div>
-              <div className="overflow-auto p-4 md:p-6">
-                <div className="mx-auto w-[190mm] max-w-full bg-white p-2 shadow-sm">
-                  <ResultReport
-                    students={students}
-                    subjects={subjects}
-                    assessmentTypes={assessmentTypes}
-                    selectedClass={selectedClass}
-                    selectedSession={selectedSession}
-                    selectedTerm={selectedTerm}
-                    template={template}
-                    grades={grades}
-                    schoolSettings={schoolSettings}
-                    classTeacher={classTeacher}
-                    principalSignature={principalSignature}
-                  />
+              {classId && (
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  {isClassTeacher ? (
+                    <span className="rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-800">
+                      You are the class teacher
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
+                      Subject Teacher
+                    </span>
+                  )}
+                  {submission && (
+                    <span
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                        statusColor[submissionStatus] || statusColor.draft
+                      }`}
+                    >
+                      {statusLabel[submissionStatus] || submissionStatus}
+                    </span>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
-          </div>
+
+            {/* COMPLETE CLASS RESULT SKELETON */}
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <div className="mb-5">
+                <h2 className="text-lg font-semibold text-gray-800">
+                  Complete Class Result Skeleton
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  View all students and subjects assigned to this class. Subject
+                  teachers can view the complete class while entering scores
+                  only for their assigned subjects.
+                </p>
+              </div>
+
+              {loadingClass ? (
+                <div className="py-10 text-center text-gray-500">
+                  Loading complete class results...
+                </div>
+              ) : !classId ? (
+                <div className="py-10 text-center text-gray-500">
+                  Select a class to view its result skeleton.
+                </div>
+              ) : classStudents.length === 0 ? (
+                <div className="py-10 text-center text-gray-500">
+                  No students are currently registered in this class.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[750px] text-left text-sm">
+                    <thead>
+                      <tr className="bg-gray-50 text-gray-600">
+                        <th className="rounded-l-lg px-4 py-3">#</th>
+                        <th className="px-4 py-3">Student</th>
+                        <th className="px-4 py-3">Admission Number</th>
+                        {classSubjects.map((subject) => (
+                          <th
+                            key={subject.subject_id}
+                            className="px-4 py-3 text-center"
+                          >
+                            {subject.subject_name}
+                          </th>
+                        ))}
+                        <th className="rounded-r-lg px-4 py-3">
+                          Class Comment
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {classStudents.map((student, index) => (
+                        <tr
+                          key={student.student_id}
+                          className="hover:bg-gray-50"
+                        >
+                          <td className="px-4 py-4 text-gray-500">
+                            {index + 1}
+                          </td>
+                          <td className="px-4 py-4 font-medium text-gray-800">
+                            {student.student_name}
+                          </td>
+                          <td className="px-4 py-4 text-gray-500">
+                            {student.admission_no || "—"}
+                          </td>
+                          {classSubjects.map((subject) => {
+                            // --- FIX: Read from subject_totals instead of scores ---
+                            const subjectData =
+                              student.subject_totals?.[
+                                String(subject.subject_id)
+                              ];
+                            return (
+                              <td
+                                key={subject.subject_id}
+                                className="px-4 py-4 text-center font-medium text-gray-700"
+                              >
+                                {subjectData?.has_scores
+                                  ? Number(subjectData.total_score).toFixed(1)
+                                  : "—"}
+                              </td>
+                            );
+                          })}
+                          <td className="px-4 py-4">
+                            {comments[String(student.student_id)] ? (
+                              <span className="text-xs text-green-700">
+                                Comment saved
+                              </span>
+                            ) : (
+                              <span className="text-xs text-gray-400">
+                                Not entered
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {classSubjects.length > 0 && (
+                <p className="mt-4 text-xs text-gray-500">
+                  Scores shown are the sum of all active assessments for each
+                  subject. Use the subject score section below to enter or
+                  review individual scores.
+                </p>
+              )}
+            </div>
+
+            {/* SUBJECT SCORE ENTRY */}
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <div className="mb-5">
+                <h2 className="text-lg font-semibold text-gray-800">
+                  Subject Assessment Scores
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Enter scores for subjects assigned to you. Saved scores appear
+                  automatically.
+                </p>
+              </div>
+
+              {assignments.length === 0 ? (
+                <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+                  You have no subject assignments. You can still view your class
+                  result skeleton and, if you are the class teacher, manage
+                  comments and submit results.
+                </div>
+              ) : (
+                <>
+                  <div className="mb-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-sm font-medium text-gray-700">
+                        Class and Subject
+                      </label>
+                      <select
+                        value={assignmentId}
+                        onChange={(e) => handleAssignmentChange(e.target.value)}
+                        className="w-full rounded-xl bg-gray-50 px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Select assignment</option>
+                        {assignments.map((item) => (
+                          <option
+                            key={item.assignment_id}
+                            value={item.assignment_id}
+                          >
+                            {item.class_name} — {item.subject_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-sm font-medium text-gray-700">
+                        Assessment
+                      </label>
+                      <select
+                        value={assessmentTypeId}
+                        onChange={(e) => setAssessmentTypeId(e.target.value)}
+                        className="w-full rounded-xl bg-gray-50 px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">Select assessment</option>
+                        {assessmentTypes.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.assessment_name} ({item.category})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {selectedAssessment && (
+                    <p className="mb-4 text-sm text-gray-500">
+                      Maximum score:{" "}
+                      <strong className="text-gray-800">
+                        {selectedAssessment.max_marks}
+                      </strong>
+                    </p>
+                  )}
+
+                  {selectedAssignment && (
+                    <div className="mb-4 flex flex-wrap items-center gap-3">
+                      <span className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
+                        {selectedAssignment.class_name}
+                      </span>
+                      <span className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
+                        {selectedAssignment.subject_name}
+                      </span>
+                      <span className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">
+                        {enteredCount} / {students.length} scores entered
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mb-4">
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search student name or admission number..."
+                      className="w-full rounded-xl bg-gray-50 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  {loadingStudents ? (
+                    <div className="py-10 text-center text-gray-500">
+                      Loading students...
+                    </div>
+                  ) : !selectedAssignment || !assessmentTypeId ? (
+                    <div className="py-10 text-center text-gray-500">
+                      Select a subject assignment and assessment to load
+                      students.
+                    </div>
+                  ) : students.length === 0 ? (
+                    <div className="py-10 text-center text-gray-500">
+                      No students were found in this class.
+                    </div>
+                  ) : filteredStudents.length === 0 ? (
+                    <div className="py-10 text-center text-gray-500">
+                      No students match your search.
+                    </div>
+                  ) : (
+                    <>
+                      {!resultsLocked && (
+                        <div className="mb-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => markAll(String(maxMarks))}
+                            disabled={loadingStudents}
+                            className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+                          >
+                            Give All Full Marks
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => markAll("")}
+                            disabled={loadingStudents}
+                            className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200"
+                          >
+                            Clear Scores
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[650px] text-left text-sm">
+                          <thead>
+                            <tr className="bg-gray-50 text-gray-600">
+                              <th className="rounded-l-lg px-4 py-3">#</th>
+                              <th className="px-4 py-3">Student Name</th>
+                              <th className="px-4 py-3">Admission Number</th>
+                              <th className="px-4 py-3">Score</th>
+                              <th className="rounded-r-lg px-4 py-3">
+                                Maximum
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredStudents.map((student, index) => (
+                              <tr
+                                key={student.student_id}
+                                className="hover:bg-gray-50"
+                              >
+                                <td className="px-4 py-4 text-gray-500">
+                                  {index + 1}
+                                </td>
+                                <td className="px-4 py-4 font-medium text-gray-800">
+                                  {student.student_name}
+                                </td>
+                                <td className="px-4 py-4 text-gray-500">
+                                  {student.admission_no || "—"}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={maxMarks}
+                                    step="0.01"
+                                    value={student.score}
+                                    disabled={resultsLocked}
+                                    onChange={(e) =>
+                                      updateScore(
+                                        student.student_id,
+                                        e.target.value,
+                                      )
+                                    }
+                                    placeholder="Enter score"
+                                    className="w-32 rounded-lg bg-gray-50 px-3 py-2.5 outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-100"
+                                  />
+                                </td>
+                                <td className="px-4 py-4 text-gray-500">
+                                  {maxMarks}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-gray-500">
+                          {enteredCount} of {students.length} students have
+                          scores.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={saveResults}
+                          disabled={
+                            saving ||
+                            loadingStudents ||
+                            students.length === 0 ||
+                            resultsLocked
+                          }
+                          className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {resultsLocked
+                            ? "Results Locked"
+                            : saving
+                              ? "Saving Results..."
+                              : "Save Results"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* CLASS TEACHER COMMENTS */}
+            {isClassTeacher && (
+              <div className="rounded-2xl bg-white p-5 shadow-sm">
+                <div className="mb-5">
+                  <h2 className="text-lg font-semibold text-gray-800">
+                    Individual Student Performance Comments
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Write a separate performance comment for each student. These
+                    comments will appear on the official result sheet.
+                  </p>
+                </div>
+
+                {loadingClass ? (
+                  <div className="py-6 text-center text-gray-500">
+                    Loading student comments...
+                  </div>
+                ) : classStudents.length === 0 ? (
+                  <div className="py-6 text-center text-gray-500">
+                    No students available.
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {classStudents.map((student, index) => (
+                      <div
+                        key={student.student_id}
+                        className="rounded-xl bg-gray-50 p-4"
+                      >
+                        <div className="mb-3">
+                          <p className="font-semibold text-gray-800">
+                            {index + 1}. {student.student_name}
+                          </p>
+                          <p className="mt-1 text-xs text-gray-500">
+                            {student.admission_no || "No admission number"}
+                          </p>
+                        </div>
+
+                        <textarea
+                          rows={3}
+                          value={
+                            commentDrafts[String(student.student_id)] || ""
+                          }
+                          disabled={resultsLocked}
+                          onChange={(e) =>
+                            updateCommentDraft(
+                              student.student_id,
+                              e.target.value,
+                            )
+                          }
+                          placeholder="Write this student's performance comment..."
+                          className="w-full resize-y rounded-xl bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                        />
+
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                          <span className="text-xs text-gray-500">
+                            {comments[String(student.student_id)]
+                              ? "Saved comment available"
+                              : "No saved comment"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => saveComment(student.student_id)}
+                            disabled={
+                              resultsLocked ||
+                              commentSaving[String(student.student_id)]
+                            }
+                            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {commentSaving[String(student.student_id)]
+                              ? "Saving..."
+                              : "Save Comment"}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* CLASS TEACHER SIGNATURE */}
+            {isClassTeacher && (
+              <div className="rounded-2xl bg-white p-5 shadow-sm">
+                <h2 className="text-lg font-semibold text-gray-800">
+                  Class Teacher's Signature
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Upload your handwritten signature. It will be reused on the
+                  result sheets for this class.
+                </p>
+
+                <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
+                  <div className="flex h-28 w-48 items-center justify-center overflow-hidden rounded-xl bg-gray-50 p-3">
+                    {signaturePreview ? (
+                      <img
+                        src={signaturePreview}
+                        alt="Class teacher signature"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs text-gray-400">
+                        No signature uploaded
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-3">
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                      disabled={resultsLocked}
+                      onChange={handleSignatureChange}
+                      className="block w-full text-sm text-gray-600 file:mr-4 file:rounded-lg file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-blue-700 disabled:opacity-50"
+                    />
+                    <p className="text-xs text-gray-500">
+                      PNG, JPG, JPEG or WEBP. Maximum 5 MB.
+                    </p>
+                    {signatureFile && (
+                      <p className="text-xs text-green-700">
+                        Selected: {signatureFile.name}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={uploadSignature}
+                      disabled={
+                        uploadingSignature || !signatureFile || resultsLocked
+                      }
+                      className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {uploadingSignature
+                        ? "Uploading Signature..."
+                        : signature
+                          ? "Replace Signature"
+                          : "Upload Signature"}
+                    </button>
+                  </div>
+                </div>
+                {signature && (
+                  <p className="mt-4 text-sm font-medium text-green-700">
+                    Your signature is saved.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* SUBMIT CLASS RESULTS */}
+            {isClassTeacher && (
+              <div className="rounded-2xl bg-white p-5 shadow-sm">
+                <h2 className="text-lg font-semibold text-gray-800">
+                  Submit Class Results for Approval
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  When all subject scores and student comments are complete,
+                  submit the class results to the administrator for review.
+                </p>
+
+                <div className="mt-5 rounded-xl bg-gray-50 p-4">
+                  <p className="text-sm font-medium text-gray-700">
+                    Submission Status
+                  </p>
+                  <div className="mt-2">
+                    <span
+                      className={`inline-block rounded-full px-3 py-1.5 text-xs font-semibold ${
+                        statusColor[submissionStatus] || statusColor.draft
+                      }`}
+                    >
+                      {statusLabel[submissionStatus] || submissionStatus}
+                    </span>
+                  </div>
+                  {submission?.submitted_at && (
+                    <p className="mt-3 text-xs text-gray-500">
+                      Submitted: {submission.submitted_at}
+                    </p>
+                  )}
+                  {submission?.principal_comment && (
+                    <div className="mt-4 rounded-lg bg-amber-50 p-3">
+                      <p className="text-sm font-semibold text-amber-800">
+                        Administrator's Comment
+                      </p>
+                      <p className="mt-1 text-sm text-amber-700">
+                        {submission.principal_comment}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {!signature && (
+                  <p className="mt-4 text-sm text-red-600">
+                    Upload your class teacher signature before submitting.
+                  </p>
+                )}
+
+                {resultsLocked ? (
+                  <div className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+                    Your class results have been submitted or approved. Score
+                    and comment editing is currently locked.
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={submitClassResults}
+                    disabled={submitting || !signature || loadingClass}
+                    className="mt-5 w-full rounded-xl bg-green-600 px-6 py-3 font-semibold text-white shadow-sm hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                  >
+                    {submitting
+                      ? "Submitting Class Results..."
+                      : "Submit Class Results to Admin"}
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </AppLayout>
