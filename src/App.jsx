@@ -23,6 +23,8 @@ import RegisterParent from "./pages/RegisterParent";
 // Parent pages
 import LinkStudent from "./pages/LinkStudent";
 import ParentChildren from "./pages/ParentChildren";
+import ParentResults from "./pages/ParentResults";
+import ParentAttendance from "./pages/ParentAttendance";
 
 // Teacher pages
 import TeacherProfile from "./pages/TeacherProfile";
@@ -54,13 +56,18 @@ import AdminAttendanceSettings from "./pages/AdminAttendanceSettings";
 import AdminNotificationSettings from "./pages/AdminNotificationSettings";
 import AdminRatingLevels from "./pages/AdminRatingLevels";
 
-// Admin Attendance and Results
+// Admin attendance and results
 import AdminAttendance from "./pages/AdminAttendance";
 import AdminResults from "./pages/AdminResults";
 
-// Admin Permissions
+// Admin permissions and profile
 import AdminPermissions from "./pages/AdminPermissions";
 import ChangePassword from "./pages/ChangePassword";
+import AdminProfile from "./pages/AdminProfile";
+
+// Student pages
+import StudentDetails from "./pages/StudentDetails";
+import StudentResults from "./pages/StudentResults";
 
 export default function App() {
   return (
@@ -76,9 +83,7 @@ export default function App() {
       <Route path="/dashboard" element={<RoleRedirect />} />
 
       {/* =====================================
-          GENERAL STAFF ROUTE
-          Driver, Accountant, Bursar, Librarian,
-          Nurse, Secretary, Principal, etc.
+          GENERAL STAFF ROUTES
       ===================================== */}
 
       <Route
@@ -116,7 +121,7 @@ export default function App() {
         path="/student/details"
         element={
           <ProtectedRoute role="student">
-            <Placeholder title="Student Details" />
+            <StudentDetails />
           </ProtectedRoute>
         }
       />
@@ -125,7 +130,7 @@ export default function App() {
         path="/student/results"
         element={
           <ProtectedRoute role="student">
-            <Placeholder title="My Results" />
+            <StudentResults />
           </ProtectedRoute>
         }
       />
@@ -144,6 +149,15 @@ export default function App() {
         element={
           <ProtectedRoute role="student">
             <Placeholder title="Attendance" />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/student/fees"
+        element={
+          <ProtectedRoute role="student">
+            <Placeholder title="Fees" />
           </ProtectedRoute>
         }
       />
@@ -192,7 +206,7 @@ export default function App() {
         path="/parent/results"
         element={
           <ProtectedRoute role="parent">
-            <Placeholder title="Child Results" />
+            <ParentResults />
           </ProtectedRoute>
         }
       />
@@ -201,7 +215,16 @@ export default function App() {
         path="/parent/attendance"
         element={
           <ProtectedRoute role="parent">
-            <Placeholder title="Attendance" />
+            <ParentAttendance />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/parent/fees"
+        element={
+          <ProtectedRoute role="parent">
+            <Placeholder title="Fees" />
           </ProtectedRoute>
         }
       />
@@ -282,8 +305,6 @@ export default function App() {
         }
       />
 
-      {/* TEACHER ASSESSMENTS */}
-
       <Route
         path="/teacher/assessments"
         element={
@@ -334,6 +355,15 @@ export default function App() {
       />
 
       <Route
+        path="/admin/profile"
+        element={
+          <ProtectedRoute role="admin">
+            <AdminProfile />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
         path="/admin/users"
         element={
           <ProtectedRoute role="admin">
@@ -341,8 +371,6 @@ export default function App() {
           </ProtectedRoute>
         }
       />
-
-      {/* PERMISSION MANAGEMENT */}
 
       <Route
         path="/admin/permissions"
@@ -352,8 +380,6 @@ export default function App() {
           </ProtectedRoute>
         }
       />
-
-      {/* STAFF MANAGEMENT */}
 
       <Route
         path="/admin/teachers"
@@ -549,7 +575,9 @@ export default function App() {
         }
       />
 
-      {/* ADMIN REGISTRATION */}
+      {/* =====================================
+          ADMIN REGISTRATION
+      ===================================== */}
 
       <Route
         path="/register-student"

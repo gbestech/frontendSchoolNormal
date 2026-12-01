@@ -24,11 +24,17 @@ const menus = {
       title: "My Information",
       icon: "👨‍🎓",
       items: [
-        { label: "Student Details", to: "/student/details" },
         { label: "My Results", to: "/student/results" },
         { label: "My Timetable", to: "/student/timetable" },
         { label: "My Attendance", to: "/student/attendance" },
         { label: "My Fees", to: "/student/fees" },
+      ],
+    },
+    {
+      title: "Account",
+      icon: "⚙️",
+      items: [
+        { label: "My Profile", to: "/student/details" },
         { label: "Change Password", to: "/student/change-password" },
       ],
     },
@@ -290,7 +296,7 @@ export default function Sidebar({
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
           onClick={onCloseMobile}
         />
       )}
@@ -299,50 +305,60 @@ export default function Sidebar({
         ref={sidebarRef}
         className={`
           fixed left-0 top-0 z-50 flex h-screen flex-col
-          bg-slate-900 text-white shadow-xl
-          transition-all duration-300
-          ${collapsed ? "w-[76px]" : "w-[270px]"}
+          bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950
+          text-white shadow-2xl ring-1 ring-white/10
+          transition-all duration-300 ease-in-out
+          ${collapsed ? "w-[80px]" : "w-[280px]"}
           ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
         `}
       >
         {/* School Header */}
-        <div className="flex h-20 shrink-0 items-center gap-3 px-5">
+        <div className="flex h-20 shrink-0 items-center gap-3 border-b border-white/10 px-5">
           {schoolLogo && !logoError ? (
             <img
               src={schoolLogo}
               alt="School Logo"
               onError={() => setLogoError(true)}
-              className="h-10 w-10 rounded-lg bg-white object-contain p-1"
+              className="h-11 w-11 rounded-xl bg-white object-contain p-1 shadow-lg ring-2 ring-blue-500/30"
             />
           ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xl font-bold">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-xl font-bold shadow-lg ring-2 ring-blue-400/30">
               S
             </div>
           )}
 
           {!collapsed && (
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-bold">{schoolName}</h2>
-              <p className="text-xs text-slate-400">School Portal</p>
+              <h2 className="truncate text-sm font-bold tracking-wide text-white">
+                {schoolName}
+              </h2>
+              <p className="text-xs font-medium text-blue-300/80">
+                School Portal
+              </p>
             </div>
           )}
         </div>
 
         {/* Search */}
         {!collapsed && (
-          <div className="shrink-0 px-4 pb-4">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search menu..."
-              className="w-full rounded-lg bg-slate-800 px-3 py-2 text-sm text-white outline-none placeholder:text-slate-400 focus:bg-slate-700"
-            />
+          <div className="shrink-0 px-4 py-4">
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">
+                🔍
+              </span>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search menu..."
+                className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 text-sm text-white outline-none transition placeholder:text-slate-400 focus:border-blue-500/50 focus:bg-white/10 focus:ring-2 focus:ring-blue-500/30"
+              />
+            </div>
           </div>
         )}
 
         {/* Navigation */}
-        <nav className="flex-1 space-y-2 overflow-y-auto px-3 pb-5">
+        <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-5 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-white/10">
           {filteredMenus.map((menu) => {
             const originalIndex = userMenus.findIndex(
               (item) => item.title === menu.title,
@@ -364,52 +380,64 @@ export default function Sidebar({
                   }}
                   title={collapsed ? menu.title : ""}
                   className={`
-                    flex w-full items-center justify-between
-                    rounded-lg px-3 py-3 text-left transition
+                    group flex w-full items-center justify-between
+                    rounded-xl px-3 py-3 text-left transition-all duration-200
                     ${
                       hasActiveItem
-                        ? "bg-slate-800 text-white"
-                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                        ? "bg-gradient-to-r from-blue-600/30 to-indigo-600/20 text-white ring-1 ring-blue-500/30"
+                        : "text-slate-300 hover:bg-white/5 hover:text-white"
                     }
                   `}
                 >
                   <span className="flex min-w-0 items-center gap-3">
-                    <span className="text-lg">{menu.icon}</span>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5 text-base ring-1 ring-white/10 transition group-hover:bg-white/10">
+                      {menu.icon}
+                    </span>
 
                     {!collapsed && (
-                      <span className="truncate text-sm font-semibold">
+                      <span className="truncate text-sm font-semibold tracking-wide">
                         {menu.title}
                       </span>
                     )}
                   </span>
 
                   {!collapsed && (
-                    <span className="text-xs text-slate-400">
-                      {expanded ? "▼" : "▶"}
+                    <span
+                      className={`text-xs transition-transform duration-200 ${
+                        expanded ? "rotate-90 text-blue-300" : "text-slate-500"
+                      }`}
+                    >
+                      ▶
                     </span>
                   )}
                 </button>
 
                 {/* Expanded menu links */}
                 {!collapsed && expanded && (
-                  <div className="ml-5 mt-1 space-y-1">
+                  <div className="ml-3 mt-1 space-y-1 border-l border-white/10 pl-3">
                     {menu.items.map((item) => (
                       <Link
                         key={item.to}
                         to={item.to}
                         onClick={onCloseMobile}
                         className={`
-                          flex items-center gap-3 rounded-lg
-                          px-3 py-2.5 text-sm transition
+                          group flex items-center gap-3 rounded-lg
+                          px-3 py-2.5 text-sm transition-all duration-150
                           ${
                             isActive(item.to)
-                              ? "bg-blue-600 text-white"
-                              : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                              ? "bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-lg shadow-blue-500/25"
+                              : "text-slate-400 hover:bg-white/5 hover:text-white"
                           }
                         `}
                       >
-                        <span className="text-xs">●</span>
-                        <span>{item.label}</span>
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full transition ${
+                            isActive(item.to)
+                              ? "bg-white"
+                              : "bg-slate-600 group-hover:bg-blue-400"
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
                       </Link>
                     ))}
                   </div>
@@ -426,15 +454,19 @@ export default function Sidebar({
                         onClick={onCloseMobile}
                         className={`
                           flex justify-center rounded-lg px-3 py-3
-                          transition
+                          transition-all duration-150
                           ${
                             isActive(item.to)
-                              ? "bg-blue-600 text-white"
-                              : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                              ? "bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-lg shadow-blue-500/25"
+                              : "text-slate-400 hover:bg-white/5 hover:text-white"
                           }
                         `}
                       >
-                        <span className="text-xs">●</span>
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isActive(item.to) ? "bg-white" : "bg-slate-600"
+                          }`}
+                        />
                       </Link>
                     ))}
                   </div>
@@ -444,23 +476,27 @@ export default function Sidebar({
           })}
 
           {filteredMenus.length === 0 && !collapsed && (
-            <p className="px-3 py-4 text-center text-sm text-slate-400">
+            <p className="px-3 py-6 text-center text-sm text-slate-400">
               No menu items found.
             </p>
           )}
         </nav>
 
         {/* Footer */}
-        <div className="shrink-0 p-4">
+        <div className="shrink-0 border-t border-white/10 p-4">
           {!collapsed && (
-            <div className="rounded-lg bg-slate-800 p-3">
-              <p className="truncate text-sm font-semibold">
-                {user?.full_name || user?.name || "User"}
-              </p>
-
-              <p className="mt-1 text-xs capitalize text-slate-400">
-                {role} Account
-              </p>
+            <div className="flex items-center gap-3 rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white shadow">
+                {(user?.full_name || user?.name || "U").charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-white">
+                  {user?.full_name || user?.name || "User"}
+                </p>
+                <p className="mt-0.5 truncate text-xs capitalize text-blue-300/80">
+                  {role} Account
+                </p>
+              </div>
             </div>
           )}
         </div>

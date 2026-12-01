@@ -2,10 +2,18 @@ import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
+// Build a full URL for uploaded images
+const getUserPhotoUrl = (path) => {
+  if (!path || typeof path !== "string") return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  return `http://localhost${path.startsWith("/") ? "" : "/"}${path}`;
+};
+
 export default function Navbar({ title, onToggleMobile, onToggleCollapse }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
   const dropdownRef = useRef(null);
 
   const initials = (user?.full_name || "?")
@@ -14,6 +22,13 @@ export default function Navbar({ title, onToggleMobile, onToggleCollapse }) {
     .slice(0, 2)
     .join("")
     .toUpperCase();
+
+  const photoUrl = getUserPhotoUrl(user?.passport_photo);
+
+  // Reset error state if the user's photo path changes (e.g. after re-login or update)
+  useEffect(() => {
+    setPhotoError(false);
+  }, [user?.passport_photo]);
 
   useEffect(() => {
     function onClick(e) {
@@ -69,8 +84,18 @@ export default function Navbar({ title, onToggleMobile, onToggleCollapse }) {
             onClick={() => setMenuOpen((v) => !v)}
             className="flex items-center gap-2 border border-gray-200 rounded-full pl-1 pr-3 py-1 hover:bg-gray-50"
           >
-            <span className="w-8 h-8 rounded-full bg-primary text-white grid place-items-center text-xs font-bold">
-              {initials}
+            {/* Avatar — photo if available, initials otherwise */}
+            <span className="w-8 h-8 rounded-full bg-primary text-white grid place-items-center text-xs font-bold overflow-hidden ring-1 ring-gray-200">
+              {photoUrl && !photoError ? (
+                <img
+                  src={photoUrl}
+                  alt={user?.full_name || "User"}
+                  className="w-full h-full object-cover"
+                  onError={() => setPhotoError(true)}
+                />
+              ) : (
+                initials
+              )}
             </span>
             <span className="hidden sm:flex flex-col leading-tight text-left">
               <strong className="text-[13px]">

@@ -132,6 +132,8 @@ const getStatusLabel = (status) => {
   return labels[String(status || "draft").toLowerCase()] || "Draft";
 };
 
+
+
 function ResultReport({
   students,
   assessmentTypes,
@@ -147,6 +149,16 @@ function ResultReport({
 }) {
   const isModern = template === "modern";
   const isCompact = template === "compact";
+
+  const maxSubjects = Math.max(
+    0,
+    ...students.map(
+      (student) => Object.keys(student.subjectResults || {}).length,
+    ),
+  );
+
+  const isDense = maxSubjects > 12;
+
   const headingColor = isModern ? "#1d4ed8" : "#172554";
   const logoUrl = getSchoolLogoUrl(schoolSettings.logo);
   const teacherSignatureUrl = getSignatureUrl(classTeacher.signature);
@@ -161,10 +173,13 @@ function ResultReport({
     <div className="result-report-list">
       {students.map((student) => {
         const subjectResults = Object.values(student.subjectResults || {});
+
         const studentPhotoUrl = getStudentPhotoUrl(student.passport_photo);
+
         const affectiveAssessments = Array.isArray(student.affectiveAssessments)
           ? student.affectiveAssessments
           : [];
+
         const psychomotorAssessments = Array.isArray(
           student.psychomotorAssessments,
         )
@@ -175,7 +190,9 @@ function ResultReport({
           <section
             key={student.student_id}
             id={`student-result-${student.student_id}`}
-            className={`result-report template-${template}`}
+            className={`result-report template-${template} ${
+              isDense ? "result-report-dense" : ""
+            }`}
             style={{ "--heading-color": headingColor }}
           >
             <header className="report-school-header">
@@ -189,14 +206,18 @@ function ResultReport({
                   onError={(e) => handleImageError(e, "School logo")}
                 />
               )}
+
               <div className="report-school-details">
                 <h1>{schoolSettings.school_name || "SCHOOL NAME"}</h1>
+
                 {schoolSettings.address && <p>{schoolSettings.address}</p>}
+
                 <p>
                   {[schoolSettings.phone, schoolSettings.email]
                     .filter(Boolean)
                     .join(" | ")}
                 </p>
+
                 {schoolSettings.motto && (
                   <p className="report-motto">{schoolSettings.motto}</p>
                 )}
@@ -213,24 +234,30 @@ function ResultReport({
                 <div>
                   <strong>Student:</strong> {student.student_name}
                 </div>
+
                 <div>
                   <strong>Admission No.:</strong> {student.admission_no || "—"}
                 </div>
+
                 <div>
                   <strong>Class:</strong> {selectedClass?.name || "—"}
                 </div>
+
                 <div>
                   <strong>Session:</strong>{" "}
                   {selectedSession?.session_name || "—"}
                 </div>
+
                 <div>
                   <strong>Term:</strong> {selectedTerm?.term_name || "—"}
                 </div>
+
                 <div>
                   <strong>Position:</strong>{" "}
                   {getPositionLabel(student.position)}
                 </div>
               </div>
+
               <div className="report-student-photo">
                 {studentPhotoUrl && (
                   <img
@@ -240,50 +267,65 @@ function ResultReport({
                     loading="eager"
                     onError={(e) => {
                       handleImageError(e, "Student passport photo");
+
                       const placeholder =
                         e.currentTarget.parentElement.querySelector(
                           ".report-no-photo",
                         );
-                      if (placeholder) placeholder.style.display = "flex";
+
+                      if (placeholder) {
+                        placeholder.style.display = "flex";
+                      }
                     }}
                   />
                 )}
+
                 <div
                   className="report-no-photo"
-                  style={{ display: studentPhotoUrl ? "none" : "flex" }}
+                  style={{
+                    display: studentPhotoUrl ? "none" : "flex",
+                  }}
                 >
                   No Photo
                 </div>
               </div>
             </div>
 
+            {/* SUBJECT RESULTS */}
             <table className="report-table">
               <thead>
                 <tr>
                   <th>Subject</th>
+
                   {assessmentTypes.map((assessment) => (
                     <th key={assessment.id}>{assessment.assessment_name}</th>
                   ))}
+
                   <th>Total</th>
                   <th>Grade</th>
                   <th>Remark</th>
                 </tr>
               </thead>
+
               <tbody>
                 {subjectResults.map((result) => {
                   const calculated = getGrade(result.total_score, grades);
+
                   const grade =
                     result.grade && result.grade !== "—"
                       ? result.grade
                       : calculated.grade;
+
                   const remark =
                     result.remark &&
                     result.remark !== "No grading range configured"
                       ? result.remark
                       : calculated.remark;
+
                   return (
                     <tr key={`${student.student_id}-${result.subject_id}`}>
                       <td className="subject-name">{result.subject_name}</td>
+
                       {assessmentTypes.map((assessment) => (
                         <td key={assessment.id}>
                           {formatScore(
@@ -291,14 +333,17 @@ function ResultReport({
                           )}
                         </td>
                       ))}
+
                       <td className="score-strong">
                         {formatScore(result.total_score)}
                       </td>
+
                       <td className="score-strong">{grade}</td>
                       <td>{remark}</td>
                     </tr>
                   );
                 })}
+
                 {subjectResults.length === 0 && (
                   <tr>
                     <td colSpan={assessmentTypes.length + 4}>
@@ -309,95 +354,125 @@ function ResultReport({
               </tbody>
             </table>
 
-            <div className="report-domain-section">
-              <h3>AFFECTIVE DOMAIN</h3>
-              <table className="report-table report-domain-table">
-                <thead>
-                  <tr>
-                    <th>Behaviour / Trait</th>
-                    <th>Rating</th>
-                    <th>Teacher's Remark</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {affectiveAssessments.length > 0 ? (
-                    affectiveAssessments.map((item, index) => (
-                      <tr key={item.trait_id || index}>
-                        <td className="subject-name">
-                          {item.trait_name || "—"}
-                        </td>
-                        <td>{formatScore(item.rating)}</td>
-                        <td>{item.teacher_remark || "—"}</td>
-                      </tr>
-                    ))
-                  ) : (
+            {/* AFFECTIVE AND PSYCHOMOTOR */}
+            <div className="report-domain-row">
+              <div className="report-domain-section affective-domain">
+                <h3>AFFECTIVE DOMAIN</h3>
+
+                <table className="report-table report-domain-table">
+                  <thead>
                     <tr>
-                      <td colSpan={3} className="domain-empty">
-                        No affective assessment recorded.
-                      </td>
+                      <th>Behaviour / Trait</th>
+                      <th>Rating</th>
+                      <th>Teacher's Remark</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+
+                  <tbody>
+                    {affectiveAssessments.length > 0 ? (
+                      affectiveAssessments.map((item, index) => (
+                        <tr key={item.trait_id || index}>
+                          <td className="subject-name">
+                            {item.trait_name || "—"}
+                          </td>
+
+                          <td>
+                            <span className="domain-rating-badge">
+                              {formatScore(item.rating)}
+                            </span>
+                          </td>
+
+                          <td className="domain-remark">
+                            {item.teacher_remark || "—"}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={3} className="domain-empty">
+                          No affective assessment recorded.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="report-domain-section psychomotor-domain">
+                <h3>PSYCHOMOTOR DOMAIN</h3>
+
+                <table className="report-table report-domain-table">
+                  <thead>
+                    <tr>
+                      <th>Skill / Trait</th>
+                      <th>Rating</th>
+                      <th>Teacher's Remark</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {psychomotorAssessments.length > 0 ? (
+                      psychomotorAssessments.map((item, index) => (
+                        <tr key={item.trait_id || index}>
+                          <td className="subject-name">
+                            {item.trait_name || "—"}
+                          </td>
+
+                          <td>
+                            <span className="domain-rating-badge">
+                              {formatScore(item.rating)}
+                            </span>
+                          </td>
+
+                          <td className="domain-remark">
+                            {item.teacher_remark || "—"}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={3} className="domain-empty">
+                          No psychomotor assessment recorded.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
-            <div className="report-domain-section">
-              <h3>PSYCHOMOTOR DOMAIN</h3>
-              <table className="report-table report-domain-table">
-                <thead>
-                  <tr>
-                    <th>Skill / Trait</th>
-                    <th>Rating</th>
-                    <th>Teacher's Remark</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {psychomotorAssessments.length > 0 ? (
-                    psychomotorAssessments.map((item, index) => (
-                      <tr key={item.trait_id || index}>
-                        <td className="subject-name">
-                          {item.trait_name || "—"}
-                        </td>
-                        <td>{formatScore(item.rating)}</td>
-                        <td>{item.teacher_remark || "—"}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={3} className="domain-empty">
-                        No psychomotor assessment recorded.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
+            {/* SUMMARY */}
             <div className="report-summary-grid">
               <div>
                 <span>Total Score</span>
                 <strong>{formatScore(student.total)}</strong>
               </div>
+
               <div>
                 <span>Average</span>
                 <strong>{formatScore(student.average)}%</strong>
               </div>
+
               <div>
                 <span>Position</span>
                 <strong>{getPositionLabel(student.position)}</strong>
               </div>
+
               <div>
                 <span>Overall Grade</span>
                 <strong>{student.grade}</strong>
               </div>
+
               <div>
                 <span>Overall Remark</span>
                 <strong>{student.remark}</strong>
               </div>
             </div>
 
+            {/* COMMENTS */}
             <div className="report-comment">
               <strong>CLASS TEACHER'S COMMENT</strong>
+
               <p>
                 {student.teacher_comment || "No class teacher comment entered."}
               </p>
@@ -405,12 +480,14 @@ function ResultReport({
 
             <div className="report-comment">
               <strong>PRINCIPAL'S COMMENT</strong>
+
               <p>
                 {submission.principal_comment ||
                   "No principal comment entered."}
               </p>
             </div>
 
+            {/* SIGNATURES */}
             <div className="report-footer">
               <div className="signature-block">
                 <div className="signature-image-space">
@@ -425,9 +502,12 @@ function ResultReport({
                     />
                   )}
                 </div>
+
                 <strong>{classTeacher.teacher_name || "Class Teacher"}</strong>
+
                 <span>Class Teacher's Signature</span>
               </div>
+
               <div className="signature-block">
                 <div className="signature-image-space">
                   {principalSignatureUrl && (
@@ -441,9 +521,11 @@ function ResultReport({
                     />
                   )}
                 </div>
+
                 <strong>
                   {schoolSettings.principal_name || "Principal / Head Teacher"}
                 </strong>
+
                 <span>Principal / Head Teacher's Signature</span>
               </div>
             </div>
@@ -454,48 +536,390 @@ function ResultReport({
                 : "This result is subject to the school's review and approval."}
             </p>
 
+            {/* A4 REPORT STYLING */}
             <style>{`
-              .result-report { box-sizing: border-box; width: 190mm; min-height: 277mm; margin: 0 auto; padding: ${isCompact ? "5mm" : "8mm"}; background: #fff; color: #111827; font-family: Arial, Helvetica, sans-serif; font-size: ${isCompact ? "8px" : "9px"}; page-break-after: always; break-after: page; }
-              .result-report:last-child { page-break-after: auto; break-after: auto; }
-              .report-school-header { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; padding-bottom: 8px; }
-              .report-school-logo { width: 68px; height: 68px; object-fit: contain; flex-shrink: 0; }
-              .report-school-details { flex: 1; }
-              .report-school-details h1 { margin: 0 0 4px; color: ${headingColor}; font-size: ${isCompact ? "16px" : "19px"}; font-weight: 800; text-transform: uppercase; }
-              .report-school-details p { margin: 2px 0; font-size: 9px; }
-              .report-school-details .report-motto { font-style: italic; font-weight: 600; }
-              .report-title-block { margin: 8px 0 12px; padding: 7px; text-align: center; background: ${isModern ? "#eff6ff" : "#f3f4f6"}; }
-              .report-title-block h2 { margin: 0; color: ${headingColor}; font-size: 14px; font-weight: 800; letter-spacing: 1px; }
-              .report-title-block p { margin: 3px 0 0; font-size: 8px; letter-spacing: 1.5px; }
-              .report-student-information { display: grid; grid-template-columns: 1fr 75px; gap: 10px; align-items: center; margin: 10px 0 12px; }
-              .report-student-meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px 12px; margin: 0; padding: 8px; background: #f8fafc; font-size: 9px; }
-              .report-student-photo { width: 75px; height: 85px; overflow: hidden; background: #f3f4f6; display: flex; align-items: center; justify-content: center; position: relative; }
-              .report-student-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
-              .report-no-photo { width: 100%; height: 100%; align-items: center; justify-content: center; font-size: 8px; color: #9ca3af; text-align: center; }
-              .report-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: ${isCompact ? "7px" : "8px"}; }
-              .report-table th, .report-table td { padding: ${isCompact ? "4px 2px" : "6px 3px"}; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
-              .report-table th { background: ${isModern ? "#dbeafe" : "#e5e7eb"}; color: ${headingColor}; font-weight: 800; }
-              .report-table td { border-bottom: 1px solid #e5e7eb; }
-              .report-table .subject-name { text-align: left; font-weight: 700; width: 22%; }
-              .report-table .score-strong { font-weight: 800; }
-              .report-domain-section { margin-top: 12px; page-break-inside: avoid; break-inside: avoid; }
-              .report-domain-section h3 { margin: 0 0 6px; padding: 6px; background: ${isModern ? "#dbeafe" : "#e5e7eb"}; color: ${headingColor}; font-size: 10px; font-weight: 800; text-align: center; }
-              .report-domain-table th, .report-domain-table td { padding: ${isCompact ? "4px 2px" : "5px 3px"}; }
-              .report-domain-table .domain-empty { text-align: center; color: #6b7280; font-style: italic; }
-              .report-summary-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 14px; }
-              .report-summary-grid div { padding: 7px 4px; background: #f3f4f6; text-align: center; }
-              .report-summary-grid span { display: block; margin-bottom: 4px; color: #6b7280; font-size: 7px; }
-              .report-summary-grid strong { display: block; font-size: 10px; }
-              .report-comment { margin-top: 12px; padding: 7px; background: #f8fafc; font-size: 9px; page-break-inside: avoid; }
-              .report-comment p { min-height: 18px; margin: 5px 0 0; line-height: 1.5; white-space: pre-wrap; }
-              .report-footer { display: flex; justify-content: space-between; gap: 25px; margin-top: ${isCompact ? "25px" : "35px"}; page-break-inside: avoid; }
-              .signature-block { width: 44%; display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 9px; }
-              .signature-image-space { width: 150px; height: 48px; display: flex; align-items: center; justify-content: center; margin-bottom: 5px; }
-              .signature-image-space img { max-width: 145px; max-height: 45px; object-fit: contain; }
-              .signature-block strong { width: 100%; padding-top: 4px; border-top: 1px solid #374151; }
-              .signature-block span { margin-top: 3px; font-size: 8px; }
-              .report-note { margin-top: 16px; text-align: center; color: #6b7280; font-size: 8px; }
-              @media screen { .result-report { box-shadow: 0 2px 12px #00000014; } }
-              @media print { .result-report { width: 190mm !important; min-height: 277mm !important; margin: 0 auto !important; padding: 0 !important; box-shadow: none !important; } }
+              .result-report {
+                box-sizing: border-box;
+                width: 190mm;
+                height: 277mm;
+                min-height: 277mm;
+                margin: 0 auto;
+                padding: ${isCompact || isDense ? "4mm" : "6mm"};
+                background: #ffffff;
+                color: #111827;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: ${isCompact || isDense ? "8px" : "9px"};
+                font-weight: 700;
+                line-height: 1.25;
+                overflow: hidden;
+                page-break-after: always;
+                break-after: page;
+              }
+
+              .result-report:last-child {
+                page-break-after: auto;
+                break-after: auto;
+              }
+
+              .report-school-header {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                text-align: center;
+                padding-bottom: 5px;
+              }
+
+              .report-school-logo {
+                width: 55px;
+                height: 55px;
+                object-fit: contain;
+                flex-shrink: 0;
+              }
+
+              .report-school-details {
+                flex: 1;
+              }
+
+              .report-school-details h1 {
+                margin: 0 0 3px;
+                color: ${headingColor};
+                font-size: ${isDense ? "16px" : "19px"};
+                font-weight: 900;
+                text-transform: uppercase;
+              }
+
+              .report-school-details p {
+                margin: 2px 0;
+                font-size: 9px;
+                font-weight: 700;
+              }
+
+              .report-school-details .report-motto {
+                font-style: italic;
+                font-weight: 800;
+              }
+
+              .report-title-block {
+                margin: 5px 0 7px;
+                padding: 5px;
+                text-align: center;
+                background: ${isModern ? "#eff6ff" : "#f3f4f6"};
+              }
+
+              .report-title-block h2 {
+                margin: 0;
+                color: ${headingColor};
+                font-size: 14px;
+                font-weight: 900;
+                letter-spacing: 1px;
+              }
+
+              .report-title-block p {
+                margin: 2px 0 0;
+                font-size: 8px;
+                font-weight: 800;
+                letter-spacing: 1px;
+              }
+
+              .report-student-information {
+                display: grid;
+                grid-template-columns: 1fr 65px;
+                gap: 8px;
+                align-items: center;
+                margin: 6px 0 8px;
+              }
+
+              .report-student-meta {
+                display: grid;
+                grid-template-columns: 1fr 1fr 1fr;
+                gap: 5px 8px;
+                margin: 0;
+                padding: 6px;
+                background: #f8fafc;
+                font-size: 9px;
+                font-weight: 700;
+              }
+
+              .report-student-meta strong {
+                font-weight: 900;
+              }
+
+              .report-student-photo {
+                width: 65px;
+                height: 72px;
+                overflow: hidden;
+                background: #f3f4f6;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                position: relative;
+              }
+
+              .report-student-photo img {
+                display: block;
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+              }
+
+              .report-no-photo {
+                width: 100%;
+                height: 100%;
+                align-items: center;
+                justify-content: center;
+                font-size: 8px;
+                font-weight: 800;
+                color: #9ca3af;
+                text-align: center;
+              }
+
+              .report-table {
+                width: 100%;
+                border-collapse: collapse;
+                table-layout: fixed;
+                font-size: ${isDense ? "7.5px" : isCompact ? "8px" : "9px"};
+                font-weight: 700;
+              }
+
+              .report-table th,
+              .report-table td {
+                padding: ${isDense ? "3px 2px" : "4px 3px"};
+                text-align: center;
+                vertical-align: middle;
+                overflow-wrap: anywhere;
+              }
+
+              .report-table th {
+                background: ${isModern ? "#dbeafe" : "#e5e7eb"};
+                color: ${headingColor};
+                font-size: ${isDense ? "7.5px" : "8.5px"};
+                font-weight: 900;
+              }
+
+              .report-table td {
+                border-bottom: 1px solid #e5e7eb;
+                font-weight: 700;
+              }
+
+              .report-table .subject-name {
+                text-align: left;
+                font-size: ${isDense ? "8px" : "9px"};
+                font-weight: 900;
+                width: 22%;
+              }
+
+              .report-table .score-strong {
+                font-weight: 900;
+              }
+
+              .report-domain-row {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 7px;
+                margin-top: 8px;
+                page-break-inside: avoid;
+                break-inside: avoid;
+              }
+
+              .report-domain-section h3 {
+                margin: 0 0 4px;
+                padding: 4px;
+                font-size: 9px;
+                font-weight: 900;
+                text-align: center;
+                letter-spacing: 0.4px;
+              }
+
+              .affective-domain h3 {
+                background: #ccfbf1;
+                color: #115e59;
+              }
+
+              .psychomotor-domain h3 {
+                background: #fef3c7;
+                color: #92400e;
+              }
+
+              .report-domain-table {
+                border: 1px solid #e5e7eb;
+              }
+
+              .report-domain-table th {
+                background: #f9fafb;
+                font-size: 7.5px;
+                font-weight: 900;
+                padding: 3px 2px;
+              }
+
+              .report-domain-table td {
+                padding: 3px;
+                text-align: left;
+                font-size: 8px;
+                font-weight: 700;
+              }
+
+              .domain-rating-badge {
+                display: inline-block;
+                padding: 1px 5px;
+                border-radius: 10px;
+                font-weight: 900;
+                font-size: 8px;
+              }
+
+              .affective-domain .domain-rating-badge {
+                background: #dcfce7;
+                color: #166534;
+              }
+
+              .psychomotor-domain .domain-rating-badge {
+                background: #fef3c7;
+                color: #92400e;
+              }
+
+              .domain-remark {
+                color: #4b5563;
+                font-style: italic;
+                font-weight: 700;
+              }
+
+              .report-domain-table .domain-empty {
+                text-align: center;
+                color: #9ca3af;
+                font-style: italic;
+                font-weight: 700;
+                padding: 5px;
+              }
+
+              .report-summary-grid {
+                display: grid;
+                grid-template-columns: repeat(5, 1fr);
+                gap: 4px;
+                margin-top: 8px;
+              }
+
+              .report-summary-grid div {
+                padding: 5px 3px;
+                background: #f3f4f6;
+                text-align: center;
+                min-width: 0;
+              }
+
+              .report-summary-grid span {
+                display: block;
+                margin-bottom: 2px;
+                color: #6b7280;
+                font-size: 7px;
+                font-weight: 800;
+              }
+
+              .report-summary-grid strong {
+                display: block;
+                font-size: 9px;
+                font-weight: 900;
+                overflow-wrap: anywhere;
+              }
+
+              .report-comment {
+                margin-top: 7px;
+                padding: 5px;
+                background: #f8fafc;
+                font-size: 9px;
+                font-weight: 700;
+                page-break-inside: avoid;
+              }
+
+              .report-comment strong {
+                font-size: 9px;
+                font-weight: 900;
+              }
+
+              .report-comment p {
+                min-height: 12px;
+                margin: 3px 0 0;
+                line-height: 1.3;
+                white-space: pre-wrap;
+                font-size: 9px;
+                font-weight: 700;
+              }
+
+              .report-footer {
+                display: flex;
+                justify-content: space-between;
+                gap: 20px;
+                margin-top: ${isDense ? "12px" : "18px"};
+                page-break-inside: avoid;
+              }
+
+              .signature-block {
+                width: 44%;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                text-align: center;
+                font-size: 9px;
+                font-weight: 800;
+              }
+
+              .signature-image-space {
+                width: 130px;
+                height: 32px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-bottom: 4px;
+              }
+
+              .signature-image-space img {
+                max-width: 125px;
+                max-height: 30px;
+                object-fit: contain;
+              }
+
+              .signature-block strong {
+                width: 100%;
+                padding-top: 3px;
+                border-top: 1px solid #374151;
+                font-size: 9px;
+                font-weight: 900;
+              }
+
+              .signature-block span {
+                margin-top: 2px;
+                font-size: 8px;
+                font-weight: 700;
+              }
+
+              .report-note {
+                margin-top: 8px;
+                text-align: center;
+                color: #6b7280;
+                font-size: 8px;
+                font-weight: 700;
+              }
+
+              @media screen {
+                .result-report {
+                  box-shadow: 0 2px 12px #00000014;
+                }
+              }
+
+              @media print {
+                @page {
+                  size: A4 portrait;
+                  margin: 5mm;
+                }
+
+                .result-report {
+                  width: 190mm !important;
+                  height: 277mm !important;
+                  min-height: 277mm !important;
+                  margin: 0 auto !important;
+                  padding: 0 !important;
+                  box-shadow: none !important;
+                  overflow: hidden !important;
+                }
+              }
             `}</style>
           </section>
         );
@@ -693,7 +1117,6 @@ export default function AdminResults() {
     String(submission.status || "draft").toLowerCase() === "submitted";
   const isRejected =
     String(submission.status || "draft").toLowerCase() === "rejected";
-  const isPublished = Number(submission.is_published) === 1;
 
   const subjects = useMemo(() => {
     const map = new Map();
@@ -864,8 +1287,6 @@ export default function AdminResults() {
     setTermId(activeTerm ? String(activeTerm.id) : "");
   };
 
-  // --- UPDATED ADMIN ACTIONS ---
-
   const handleReviewSubmission = async (decision) => {
     if (!classId || !sessionId || !termId) {
       setError("Select a class, session and term first.");
@@ -927,7 +1348,7 @@ export default function AdminResults() {
     if (!window.confirm(confirmMsg)) return;
 
     try {
-      setReviewing(true); // Reusing reviewing state for loading indicator
+      setReviewing(true);
       setError("");
       setSuccess("");
 
@@ -1739,73 +2160,111 @@ export default function AdminResults() {
                                   </table>
                                 </div>
 
+                                {/* AFFECTIVE + PSYCHOMOTOR SIDE BY SIDE */}
                                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                  <div className="rounded-xl bg-white p-4">
-                                    <h3 className="mb-3 font-bold text-gray-800">
+                                  <div className="rounded-xl bg-teal-50 p-4 border border-teal-100">
+                                    <h3 className="mb-3 font-bold text-teal-800 flex items-center gap-2">
+                                      <span className="w-2 h-2 rounded-full bg-teal-500"></span>
                                       Affective Domain
                                     </h3>
+
                                     {student.affectiveAssessments?.length >
                                     0 ? (
-                                      <div className="space-y-3">
-                                        {student.affectiveAssessments.map(
-                                          (item, index) => (
-                                            <div
-                                              key={item.trait_id || index}
-                                              className="flex justify-between gap-3 bg-gray-50 p-3"
-                                            >
-                                              <div>
-                                                <p className="font-semibold text-gray-800">
-                                                  {item.trait_name}
-                                                </p>
-                                                <p className="mt-1 text-xs text-gray-500">
-                                                  {item.teacher_remark ||
-                                                    "No remark"}
-                                                </p>
-                                              </div>
-                                              <strong className="text-blue-700">
-                                                {formatScore(item.rating)}
-                                              </strong>
-                                            </div>
-                                          ),
-                                        )}
+                                      <div className="overflow-x-auto">
+                                        <table className="w-full text-left text-sm bg-white rounded-lg overflow-hidden">
+                                          <thead className="bg-teal-100 text-teal-900">
+                                            <tr>
+                                              <th className="px-2 py-2 font-semibold w-[42%] text-xs">
+                                                Behaviour / Trait
+                                              </th>
+                                              <th className="px-2 py-2 font-semibold w-[18%] text-center text-xs">
+                                                Rating
+                                              </th>
+                                              <th className="px-2 py-2 font-semibold w-[40%] text-xs">
+                                                Remark
+                                              </th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {student.affectiveAssessments.map(
+                                              (item, index) => (
+                                                <tr
+                                                  key={item.trait_id || index}
+                                                  className="border-t border-teal-100"
+                                                >
+                                                  <td className="px-2 py-2 font-medium text-gray-800 text-xs">
+                                                    {item.trait_name || "—"}
+                                                  </td>
+                                                  <td className="px-2 py-2 text-center">
+                                                    <span className="inline-block bg-teal-100 text-teal-800 font-bold px-2 py-0.5 rounded text-xs">
+                                                      {formatScore(item.rating)}
+                                                    </span>
+                                                  </td>
+                                                  <td className="px-2 py-2 text-gray-600 italic text-xs">
+                                                    {item.teacher_remark || "—"}
+                                                  </td>
+                                                </tr>
+                                              ),
+                                            )}
+                                          </tbody>
+                                        </table>
                                       </div>
                                     ) : (
-                                      <p className="text-sm text-gray-500">
+                                      <p className="text-sm text-gray-500 bg-white p-3 rounded-lg">
                                         No affective assessment recorded.
                                       </p>
                                     )}
                                   </div>
-                                  <div className="rounded-xl bg-white p-4">
-                                    <h3 className="mb-3 font-bold text-gray-800">
+
+                                  <div className="rounded-xl bg-amber-50 p-4 border border-amber-100">
+                                    <h3 className="mb-3 font-bold text-amber-800 flex items-center gap-2">
+                                      <span className="w-2 h-2 rounded-full bg-amber-500"></span>
                                       Psychomotor Domain
                                     </h3>
+
                                     {student.psychomotorAssessments?.length >
                                     0 ? (
-                                      <div className="space-y-3">
-                                        {student.psychomotorAssessments.map(
-                                          (item, index) => (
-                                            <div
-                                              key={item.trait_id || index}
-                                              className="flex justify-between gap-3 bg-gray-50 p-3"
-                                            >
-                                              <div>
-                                                <p className="font-semibold text-gray-800">
-                                                  {item.trait_name}
-                                                </p>
-                                                <p className="mt-1 text-xs text-gray-500">
-                                                  {item.teacher_remark ||
-                                                    "No remark"}
-                                                </p>
-                                              </div>
-                                              <strong className="text-blue-700">
-                                                {formatScore(item.rating)}
-                                              </strong>
-                                            </div>
-                                          ),
-                                        )}
+                                      <div className="overflow-x-auto">
+                                        <table className="w-full text-left text-sm bg-white rounded-lg overflow-hidden">
+                                          <thead className="bg-amber-100 text-amber-900">
+                                            <tr>
+                                              <th className="px-2 py-2 font-semibold w-[42%] text-xs">
+                                                Skill / Trait
+                                              </th>
+                                              <th className="px-2 py-2 font-semibold w-[18%] text-center text-xs">
+                                                Rating
+                                              </th>
+                                              <th className="px-2 py-2 font-semibold w-[40%] text-xs">
+                                                Remark
+                                              </th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {student.psychomotorAssessments.map(
+                                              (item, index) => (
+                                                <tr
+                                                  key={item.trait_id || index}
+                                                  className="border-t border-amber-100"
+                                                >
+                                                  <td className="px-2 py-2 font-medium text-gray-800 text-xs">
+                                                    {item.trait_name || "—"}
+                                                  </td>
+                                                  <td className="px-2 py-2 text-center">
+                                                    <span className="inline-block bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded text-xs">
+                                                      {formatScore(item.rating)}
+                                                    </span>
+                                                  </td>
+                                                  <td className="px-2 py-2 text-gray-600 italic text-xs">
+                                                    {item.teacher_remark || "—"}
+                                                  </td>
+                                                </tr>
+                                              ),
+                                            )}
+                                          </tbody>
+                                        </table>
                                       </div>
                                     ) : (
-                                      <p className="text-sm text-gray-500">
+                                      <p className="text-sm text-gray-500 bg-white p-3 rounded-lg">
                                         No psychomotor assessment recorded.
                                       </p>
                                     )}
